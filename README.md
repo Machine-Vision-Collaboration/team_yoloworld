@@ -21,6 +21,7 @@ pip install ultralytics flask flask-cors openai dashscope python-dotenv pillow
 
 我帮你把格式彻底改对，让每一步都像「1. 数据集下载」那样独立成块，你直接复制下面的完整内容替换即可：
 
+---
 
 ### 3. 下载预训练模型
 ```bash
@@ -46,4 +47,3 @@ python train.py
 python test.py
 ```
 3. 测试结果（混淆矩阵、PR 曲线、检测可视化图）保存在 `yoloworld_test_results` 目录下
-```
