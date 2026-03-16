@@ -19,6 +19,8 @@ dataset/
 ```bash
 pip install ultralytics flask flask-cors openai dashscope python-dotenv pillow
 
+---
+
 ### 3. 下载预训练模型
 ```bash
 python -c "from ultralytics import YOLOWorld; YOLOWorld('yolov8s-worldv2.pt')"
