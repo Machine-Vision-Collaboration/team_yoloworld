@@ -7,19 +7,20 @@
 [https://universe.roboflow.com/foodtrackerdataset/food-tracker-yolo](https://universe.roboflow.com/foodtrackerdataset/food-tracker-yolo)
 
 下载后解压到项目根目录，命名为 `dataset`，确保目录结构为：
+```
 dataset/
 ├── train
 ├── val
 ├── test
 └── data.yaml
+```
 
 ---
 
 ### 2. 安装依赖
 ```bash
 pip install ultralytics flask flask-cors openai dashscope python-dotenv pillow
-
-我帮你把格式彻底改对，让每一步都像「1. 数据集下载」那样独立成块，你直接复制下面的完整内容替换即可：
+```
 
 ---
 
