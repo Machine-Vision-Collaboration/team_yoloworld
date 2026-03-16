@@ -7,10 +7,32 @@
 [https://universe.roboflow.com/foodtrackerdataset/food-tracker-yolo](https://universe.roboflow.com/foodtrackerdataset/food-tracker-yolo)
 
 下载后解压到项目根目录，命名为 `dataset`，确保目录结构为：
-dataset/├── train/├── val/├── test/└── data.yaml
+dataset/
+├── train
+├── val
+├── test
+└── data.yaml
 
 ---
 
 ### 2. 安装依赖
 ```bash
 pip install ultralytics flask flask-cors openai dashscope python-dotenv pillow
+
+### 3. 下载预训练模型
+```bash
+python -c "from ultralytics import YOLOWorld; YOLOWorld('yolov8s-worldv2.pt')"
+
+###4. 模型训练
+修改 train.py 中 data 参数，指向本地 dataset/data.yaml
+运行训练脚本：
+```bash
+python train.py
+训练结果默认保存在 yoloworld_train_results 目录下
+
+###5. 模型测试与评估
+修改 test.py 中模型权重路径（指向训练好的 .pt 文件）
+运行测试脚本：
+```bash
+python test.py
+测试结果（混淆矩阵、PR 曲线、检测可视化图）保存在 yoloworld_test_results 目录下
