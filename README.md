@@ -1,51 +1,107 @@
-# 智能零食识别系统
+# 🍿 Snack Detection Project (零食检测系统)
 
-基于 YOLOWorld + Qwen-VL + DeepSeek 的智能零食识别与购物结算系统。
+基于 **YOLO** 目标检测算法构建的零食识别与计数系统。本项目实现了从数据训练、模型评估到 Web 可视化展示的全流程，能够实时检测图像中的零食种类并统计数量。
 
-## 项目结构
-```
+## ✨ 主要功能
+
+- **🎯 高精度检测**：使用优化的 YOLO 模型，准确识别多种零食类别。
+- **📊 实时可视化**：通过 Web 界面上传图像，实时显示检测框、类别及置信度。
+- **📈 训练与评估**：包含完整的训练脚本和评估工具，支持自定义数据集。
+- **💾 模型管理**：自动保存最佳模型 (`best_snack.pt`)，方便部署。
+- **🚀 轻量级部署**：基于 Flask 的轻量级 Web 服务，易于扩展。
+
+## 📂 项目结构
+
+```text
 snack_detection/
-├── snack_app.py       # Flask后端主程序
-├── static/
-│   └── index.html     # 前端页面
-├── data/              # 数据集目录
-├── models/            # 模型权重
-├── configs/           # 训练配置
-└── scripts/           # 工具脚本
+├── configs/                # 配置文件
+│   └── snack_prices.json   # 零食价格/类别配置
+├── models/                 # 模型权重
+│   └── best_snack.pt       # ✅ 最佳训练模型
+├── scripts/                # 核心脚本
+│   ├── train.py            # 训练脚本
+│   ├── evaluate.py         # 评估脚本
+│   └── visualize_results.py # 结果可视化工具
+├── static/                 # Web 静态资源
+│   └── index.html          # 前端展示页面
+├── uploads/                # (本地) 用户上传的临时图片 (*.gitignore)
+├── runs/                   # (本地) 训练日志与结果 (*.gitignore)
+├── snack_app.py            # Web 应用入口
+├── .gitignore              # Git 忽略规则
+└── README.md               # 项目说明文档
 ```
 
-## 快速开始
+## 🚀 快速开始
 
-### 1. 安装依赖
+### 1. 环境准备
+
+确保已安装 Python 3.8+ 和必要的依赖库：
+
 ```bash
-pip install ultralytics flask flask-cors openai dashscope python-dotenv pillow
+pip install ultralytics opencv-python flask torch torchvision
 ```
 
-### 2. 下载模型文件
+### 2. 运行训练 (可选)
+
+如果你需要重新训练模型：
+
 ```bash
-python -c "from ultralytics import YOLOWorld; YOLOWorld('yolov8s-worldv2.pt')"
+python scripts/train.py --data data/snack.yaml --epochs 100 --imgsz 640
 ```
+*训练完成后，最佳模型会自动保存在 `models/best_snack.pt`。*
 
-### 3. 创建.env文件
-在项目根目录创建 `.env` 文件，填入你自己的API Key：
-```
-DEEPSEEK_API_KEY=你的DeepSeek APIKey
-DASHSCOPE_API_KEY=你的阿里云百炼APIKey
-```
+### 3. 启动 Web 应用
 
-### 4. 运行
+启动本地服务器进行演示：
+
 ```bash
 python snack_app.py
 ```
 
-浏览器访问 `http://localhost:6006`
+然后在浏览器访问：`http://127.0.0.1:5000`
 
-## 技术栈
-- **YOLOWorld**: 开放词汇目标检测，识别零食位置和数量
-- **Qwen-VL**: 视觉语言模型，生成图像详细描述
-- **DeepSeek**: 大语言模型，多轮对话与购物结算
-- **Flask**: 后端服务框架
+### 4. 运行评估
 
-## 团队分工
-- 算法与系统（ytun-y）：模型训练、VLM接入、前后端开发
-- 数据集（队友）：零食图片采集、数据清洗与标注
+对测试集进行评估：
+
+```bash
+python scripts/evaluate.py --weights models/best_snack.pt
+```
+
+## ⚙️ 配置说明
+
+- **类别配置**：修改 `configs/snack_prices.json` 可以调整零食的类别名称或关联价格信息。
+- **模型路径**：默认读取 `models/best_snack.pt`，如需更换模型，请修改 `snack_app.py` 中的加载路径。
+
+## 📷 效果展示
+
+> 此处可放置检测效果的截图。
+> (由于测试图片 `test_image.jpg` 已从仓库移除以节省空间，请在本地运行项目查看实时效果)
+
+## 📝 注意事项
+
+- `runs/` 和 `uploads/` 目录包含训练日志和临时上传文件，已通过 `.gitignore` 忽略，不会上传到仓库。
+- Jupyter Notebook 的自动备份文件 (`.ipynb_checkpoints`) 也已忽略，保持仓库整洁。
+- 模型文件 `best_snack.pt` 已包含在仓库中，无需重新下载。
+
+## 🤝 贡献者
+
+- **项目名称**: Snack Detection
+- **开发时间**: 2026
+- **核心框架**: PyTorch / Ultralytics YOLO / Flask
+
+---
+*Made with ❤️ for Snack Lovers*
+```
+
+### 📝 最后一步：提交新的 README
+
+保存好上面的内容后，执行：
+
+```bash
+git add README.md
+git commit -m "docs: 更新 README 文档，移除测试图片引用并优化结构"
+git push
+```
+
+这样你的仓库就既干净又专业了！
