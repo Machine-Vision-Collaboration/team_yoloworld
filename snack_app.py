@@ -1,193 +1,371 @@
 import os
-import cv2
-import numpy as np
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
-from PIL import Image
-import io
+from ultralytics import YOLO
+import cv2
+import numpy as np
 import base64
+import io
+from PIL import Image
+import json
+import time
+import requests
 from dotenv import load_dotenv
-from openai import OpenAI
-import dashscope
-from dashscope import MultiModalConversation
-from ultralytics import YOLOWorld
 
-load_dotenv("/root/jewelry_project/.env")
+# 加载 .env 环境变量
+load_dotenv('/root/autodl-tmp/snack_detection/.env')
 
-app = Flask(__name__, static_folder="/root/jewelry_project/static")
+app = Flask(__name__)
 CORS(app)
 
-# DeepSeek客户端（负责结算对话）
-deepseek_client = OpenAI(
-    api_key=os.getenv("DEEPSEEK_API_KEY"),
-    base_url="https://api.deepseek.com"
-)
+# ================= 配置与全局变量 =================
+BASE_DIR = '/root/autodl-tmp/snack_detection'
+MODEL_PATH = os.path.join(BASE_DIR, 'models', 'best_snack.pt')
+PRICE_FILE = os.path.join(BASE_DIR, 'configs', 'snack_prices.json')
+STATIC_DIR = os.path.join(BASE_DIR, 'static')
+UPLOAD_FOLDER = os.path.join(BASE_DIR, 'uploads')
+os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
-# Qwen-VL客户端（负责看图描述）
-dashscope.api_key = os.getenv("DASHSCOPE_API_KEY")
+# 从环境变量获取 API Key
+DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY")
+DASHSCOPE_API_KEY = os.getenv("DASHSCOPE_API_KEY") # 预留，如果你以后想切换模型
 
-# 加载YOLOWorld模型
-print("正在加载YOLOWorld模型...")
-model = YOLOWorld("/root/jewelry_project/yolov8s-worldv2.pt")
-model.set_classes(["apple", "banana", "orange", "sandwich", "cake", "donut", "pizza", "hot dog", "bottle", "cup"])
-print("模型加载完成！")
+if not DEEPSEEK_API_KEY:
+    print("⚠️ 警告: 未找到 DEEPSEEK_API_KEY，请检查 .env 文件")
 
-# 对话历史（多轮对话用）
-conversation_history = []
+DEEPSEEK_API_URL = "https://api.deepseek.com/chat/completions"
 
-def detect_objects(image_bytes):
-    """YOLOWorld检测"""
-    img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-    img_np = np.array(img)
-    img_bgr = cv2.cvtColor(img_np, cv2.COLOR_RGB2BGR)
-    results = model.predict(source=img_bgr, conf=0.25, verbose=False)
+model = None
+price_map = {}
+ALL_CATEGORIES = []
+# 会话存储：{ session_id: { 'image_path': ..., 'last_detections': [...], 'chat_history': [...] } }
+session_store = {}
 
-    detections = []
-    annotated = results[0].plot()
+# ================= 初始化函数 =================
 
-    for box in results[0].boxes:
-        cls_id = int(box.cls)
-        conf = float(box.conf)
-        detections.append({
-            "label": model.names.get(cls_id, f"object_{cls_id}"),
-            "confidence": conf
-        })
+def load_model():
+    global model, ALL_CATEGORIES
+    if os.path.exists(MODEL_PATH):
+        try:
+            model = YOLO(MODEL_PATH)
+            ALL_CATEGORIES = list(model.names.values())
+            print(f"✅ 模型加载成功 | 类别数: {len(ALL_CATEGORIES)}")
+            print(f"   类别列表: {ALL_CATEGORIES}")
+            return True
+        except Exception as e:
+            print(f"❌ 模型加载失败: {e}")
+    return False
 
-    _, buffer = cv2.imencode(".jpg", annotated)
-    annotated_b64 = base64.b64encode(buffer).decode("utf-8")
-    return detections, annotated_b64
+def load_prices():
+    global price_map
+    if os.path.exists(PRICE_FILE):
+        try:
+            with open(PRICE_FILE, 'r', encoding='utf-8') as f:
+                content = f.read()
+                try:
+                    price_map = json.loads(content)
+                except json.JSONDecodeError:
+                    # 兼容非标准 JSON (key:value)
+                    price_map = {}
+                    for line in content.split('\n'):
+                        if ':' in line:
+                            k, v = line.split(':', 1)
+                            try:
+                                price_map[k.strip()] = float(v.strip())
+                            except ValueError:
+                                pass
+            print(f"💰 价格表加载成功 | 商品数: {len(price_map)}")
+            return True
+        except Exception as e:
+            print(f"❌ 价格表读取失败: {e}")
+    return False
 
-def qwen_describe(image_bytes, question=None):
-    """Qwen-VL直接看图描述"""
-    img_b64 = base64.b64encode(image_bytes).decode("utf-8")
+# 启动时加载
+load_model()
+load_prices()
 
-    text = question if question else "请只描述图片中的食物或商品，包括种类、数量、外观特征。不需要描述人物、背景或环境。"
+def get_price(class_name):
+    """获取商品价格，支持模糊匹配"""
+    if class_name in price_map:
+        return price_map[class_name]
+    # 模糊匹配
+    for k, v in price_map.items():
+        if k in class_name or class_name in k:
+            return v
+    return 5.0  # 默认价格
+
+# ================= DeepSeek 智能核心 =================
+
+def call_deepseek_agent(session_id, user_message, last_detections):
+    """
+    调用 DeepSeek 分析用户意图，返回结构化控制指令
+    """
+    if not DEEPSEEK_API_KEY:
+        return {"error": "API Key missing", "intent": "chat", "reply": "系统未配置 AI Key，无法理解复杂指令。"}
+
+    # 构建上下文文本
+    context_text = "当前没有识别到任何商品。"
+    if last_detections:
+        items_summary = ", ".join([f"{d['class']} (¥{d['price']})" for d in last_detections])
+        context_text = f"当前图片中识别到的商品清单: [{items_summary}]"
+
+    # 系统提示词 (System Prompt)
+    system_prompt = f"""
+你是一个智能零食结算系统的 AI 助手。
+你的核心任务是理解用户的自然语言指令，并将其转化为对商品列表的过滤操作。
+
+【可用商品类别列表】(必须严格使用以下英文名称):
+{ALL_CATEGORIES}
+
+【当前状态】
+{context_text}
+
+【任务要求】
+请分析用户输入，判断意图，并返回一个标准的 JSON 对象（不要包含 markdown 标记）：
+{{
+    "intent": "chat" | "filter",
+    "reply": "给用户的自然语言回复（中文）",
+    "action_params": {{
+        "exclude": [],  // 需要排除的类别英文名列表
+        "include": [],  // 需要保留的类别英文名列表 (如果为空则不限制)
+        "need_re_run": true/false // 是否需要基于原图重新执行过滤逻辑
+    }}
+}}
+
+【示例】
+用户: "帮我把酸奶去掉"
+输出: {{"intent": "filter", "reply": "好的，已为您移除所有酸奶类商品。", "action_params": {{"exclude": ["Yogurt", "Yogurt_Drink"], "include": [], "need_re_run": true}}}}
+
+用户: "只要饼干和巧克力"
+输出: {{"intent": "filter", "reply": "没问题，只保留饼干和巧克力。", "action_params": {{"exclude": [], "include": ["Mini_Milk_Biscuits", "Chocolate"], "need_re_run": true}}}}
+
+用户: "这些一共多少钱？"
+输出: {{"intent": "chat", "reply": "正在为您计算... 当前清单总价为 XX 元。", "action_params": {{"exclude": [], "include": [], "need_re_run": false}}}}
+
+用户: "你好"
+输出: {{"intent": "chat", "reply": "你好！请上传图片或告诉我如何调整商品清单。", "action_params": {{"exclude": [], "include": [], "need_re_run": false}}}}
+"""
 
     messages = [
-        {
-            "role": "user",
-            "content": [
-                {"image": f"data:image/jpeg;base64,{img_b64}"},
-                {"text": text}
-            ]
-        }
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_message}
     ]
 
-    response = MultiModalConversation.call(
-        model="qwen-vl-plus-latest",
-        messages=messages
-    )
-    return response.output.choices[0].message.content[0]["text"]
+    try:
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {DEEPSEEK_API_KEY}"
+        }
+        payload = {
+            "model": "deepseek-chat",
+            "messages": messages,
+            "temperature": 0.1,
+            "response_format": {"type": "json_object"}
+        }
+        # 增加超时时间到 60 秒，并增加重试逻辑
+        max_retries = 2
+        for attempt in range(max_retries + 1):
+            try:
+                print(f"🧠 正在呼叫 DeepSeek (尝试 {attempt+1}/{max_retries+1})...")
+                response = requests.post(DEEPSEEK_API_URL, headers=headers, json=payload, timeout=60)
+                response.raise_for_status()
+                break # 成功则跳出循环
+            except requests.exceptions.RequestException as e:
+                if attempt == max_retries:
+                    raise e # 最后一次失败则抛出异常
+                print(f"⚠️ 网络波动，稍后重试... ({e})")
+                time.sleep(2) # 等待 2 秒再试
+        #response = requests.post(DEEPSEEK_API_URL, headers=headers, json=payload, timeout=15)
+        response.raise_for_status()
+        res_data = response.json()
+        
+        content = res_data['choices'][0]['message']['content']
+        # 清理可能的 markdown 包裹
+        content = content.replace("```json", "").replace("```", "").strip()
+        
+        result = json.loads(content)
+        return result
+        
+    except Exception as e:
+        print(f"❌ DeepSeek 调用异常: {e}")
+        return {
+            "intent": "chat",
+            "reply": f"AI 思考超时或出错 ({str(e)})，请尝试更简单的指令。",
+            "action_params": {"exclude": [], "include": [], "need_re_run": False}
+        }
 
-def deepseek_chat(user_message, system_prompt=None):
-    """DeepSeek多轮对话"""
-    global conversation_history
+# ================= 路由定义 =================
 
-    if system_prompt and len(conversation_history) == 0:
-        conversation_history = [{"role": "system", "content": system_prompt}]
-
-    conversation_history.append({"role": "user", "content": user_message})
-
-    response = deepseek_client.chat.completions.create(
-        model="deepseek-chat",
-        messages=conversation_history
-    )
-
-    reply = response.choices[0].message.content
-    conversation_history.append({"role": "assistant", "content": reply})
-    return reply
-
-@app.route("/")
+@app.route('/')
 def index():
-    return send_from_directory("/root/jewelry_project/static", "index.html")
+    return send_from_directory(STATIC_DIR, 'index.html')
 
-@app.route("/detect", methods=["POST"])
+@app.route('/detect', methods=['POST'])
 def detect():
-    """图片上传：YOLOWorld画框 + Qwen-VL描述"""
-    global conversation_history
+    """处理图片检测和重检测（带过滤参数）"""
+    session_id = request.form.get('session_id', 'default')
+    reuse_flag = request.form.get('reuse', 'false') == 'true'
+    
+    # 获取 DeepSeek 生成的过滤参数
+    exclude_str = request.form.get('exclude', '')
+    include_str = request.form.get('include', '')
+    
+    exclude_list = [x.strip() for x in exclude_str.split(',') if x.strip()]
+    include_list = [x.strip() for x in include_str.split(',') if x.strip()]
 
-    file = request.files.get("image")
-    question = request.form.get("question", None)
+    image_path = None
+    image = None
 
-    if not file:
-        return jsonify({"error": "没有上传图片"}), 400
+    # 1. 确定图片来源
+    if reuse_flag and session_id in session_store and session_store[session_id].get('image_path'):
+        image_path = session_store[session_id]['image_path']
+        try:
+            image = Image.open(image_path).convert('RGB')
+        except:
+            return jsonify({'error': 'Cached image not found'}), 404
+    else:
+        file = request.files.get('image') or request.files.get('file')
+        if not file:
+            return jsonify({'error': 'No image provided'}), 400
+        
+        timestamp = int(time.time())
+        safe_filename = "".join(c for c in file.filename if c.isalnum() or c in '.-_')
+        image_path = os.path.join(UPLOAD_FOLDER, f"{timestamp}_{safe_filename}")
+        file.save(image_path)
+        image = Image.open(image_path).convert('RGB')
+        
+        # 初始化会话
+        session_store[session_id] = {
+            'image_path': image_path,
+            'last_detections': [],
+            'chat_history': []
+        }
 
-    image_bytes = file.read()
+    if model is None:
+        return jsonify({'error': 'Model not loaded'}), 500
 
-    # YOLOWorld画框
-    detections, annotated_b64 = detect_objects(image_bytes)
+    # 2. YOLO 推理
+    results = model.predict(source=image, conf=0.25, save=False, verbose=False)
+    result = results[0]
+    
+    filtered_detections = []
+    
+    if result.boxes is not None:
+        for i, box in enumerate(result.boxes):
+            x1, y1, x2, y2 = box.xyxy[0].tolist()
+            conf = float(box.conf[0])
+            cls_id = int(box.cls[0])
+            class_name = result.names[cls_id]
+            
+            # 过滤逻辑
+            if exclude_list and class_name in exclude_list:
+                continue
+            if include_list and class_name not in include_list:
+                continue
+            
+            price = get_price(class_name)
+            filtered_detections.append({
+                'box': [round(x1, 2), round(y1, 2), round(x2, 2), round(y2, 2)],
+                'confidence': round(conf, 3),
+                'class': class_name,
+                'price': price,
+                'class_id': cls_id
+            })
 
-    # Qwen-VL看图描述
-    description = qwen_describe(image_bytes, question)
+    # 3. 绘制结果图 (只画过滤后的)
+        # ================= 极简绘图 (仅英文，稳定不崩) =================
+    img_array = np.array(image)
+    img_bgr = cv2.cvtColor(img_array, cv2.COLOR_RGB2BGR)
+    
+    for det in filtered_detections:
+        x1, y1, x2, y2 = map(int, det['box'])
+        # 标签格式：类别 价格 (纯英文 + 数字，cv2 默认字体完美支持)
+        label = f"{det['class']} ${det['price']}" 
+        
+        color = (0, 255, 0) # 绿色
+        
+        # 1. 画框
+        cv2.rectangle(img_bgr, (x1, y1), (x2, y2), color, 2)
+        
+        # 2. 画文字背景 (黑色小矩形，让字更清楚)
+        (text_width, text_height), baseline = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2)
+        cv2.rectangle(img_bgr, (x1, y1 - text_height - 5), (x1 + text_width, y1), (0, 0, 0), -1)
+        
+        # 3. 画文字 (白色字，或者绿色字)
+        cv2.putText(img_bgr, label, (x1, y1 - 5), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
 
-    # 初始化对话历史（带零食结算系统提示）
-    from collections import Counter
-    counts = Counter(d["label"] for d in detections)
-    detection_text = "、".join([f"{v}个{k}" for k, v in counts.items()]) if counts else "未检测到物体"
-
-    # 价格表
-    price_table = {
-        "apple": 3.0, "banana": 2.0, "orange": 4.0,
-        "sandwich": 8.0, "cake": 15.0, "donut": 5.0,
-        "pizza": 25.0, "hot dog": 6.0, "bottle": 3.5, "cup": 2.5
-    }
-    price_info = "\n".join([f"{k}：{v}元" for k, v in price_table.items()])
-
-    conversation_history = [{
-        "role": "system",
-        "content": f"""你是一个智能零售收银助手。
-当前画面中检测到的商品：{detection_text}
-商品价格表：
-{price_info}
-你的任务：
-1. 告诉用户检测到了哪些商品
-2. 当用户说要购买某些商品时，根据价格表计算总价
-3. 只关注商品本身，不描述人物或背景
-4. 回答简洁，像收银员一样专业"""
-    }]
-
+    # 转回 RGB 并编码
+    img_rgb_final = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)
+    buffered = io.BytesIO()
+    Image.fromarray(img_rgb_final).save(buffered, format="JPEG")
+    img_base64 = base64.b64encode(buffered.getvalue()).decode('utf-8')
+    # =========================================================
+    
+    # 4. 更新会话状态
+    session_store[session_id]['last_detections'] = filtered_detections
+    session_store[session_id]['last_image_base64'] = f"data:image/jpeg;base64,{img_base64}"
+    
     return jsonify({
-        "detections": detections,
-        "description": description,
-        "annotated_image": annotated_b64
+        'detections': filtered_detections,
+        'image_base64': f"data:image/jpeg;base64,{img_base64}",
+        'status': 'success',
+        'count': len(filtered_detections),
+        'message': f"Filtered by exclude:{exclude_list}, include:{include_list}" if (exclude_list or include_list) else "Original detection"
     })
 
-@app.route("/chat", methods=["POST"])
+@app.route('/chat', methods=['POST'])
 def chat():
-    """多轮对话接口"""
-    data = request.get_json()
-    user_message = data.get("message", "")
+    """处理聊天请求，调用 DeepSeek 进行意图识别"""
+    data = request.json
+    message = data.get('message', '').strip()
+    session_id = data.get('session_id', 'default')
+    
+    if not message:
+        return jsonify({'reply': '...', 'action': 'chat_only'})
 
-    if not user_message:
-        return jsonify({"error": "消息为空"}), 400
+    # 获取上下文
+    context = session_store.get(session_id, {})
+    last_detections = context.get('last_detections', [])
 
-    reply = deepseek_chat(user_message)
-    return jsonify({"reply": reply})
+    # 1. 调用 DeepSeek
+    ai_response = call_deepseek_agent(session_id, message, last_detections)
+    
+    reply_text = ai_response.get('reply', '收到。')
+    intent = ai_response.get('intent', 'chat')
+    params = ai_response.get('action_params', {})
+    
+    response_payload = {
+        'reply': reply_text,
+        'action': 'chat_only'
+    }
 
-@app.route("/detect_frame", methods=["POST"])
-def detect_frame():
-    """摄像头帧检测（只画框）"""
-    data = request.get_json()
-    image_b64 = data.get("frame")
+    # 2. 如果 DeepSeek 决定需要过滤/重识别
+    if intent == 'filter' and params.get('need_re_run', False):
+        exclude_str = ','.join(params.get('exclude', []))
+        include_str = ','.join(params.get('include', []))
+        
+        # 指示前端去调用 /detect 接口并带上参数
+        response_payload['action'] = 're_detect'
+        response_payload['params'] = {
+            'reuse': True,
+            'session_id': session_id,
+            'exclude': exclude_str,
+            'include': include_str
+        }
+        
+        # 记录对话历史 (可选，用于更高级的上下文)
+        if 'chat_history' not in context:
+            context['chat_history'] = []
+        context['chat_history'].append({"role": "user", "content": message})
+        context['chat_history'].append({"role": "assistant", "content": reply_text})
 
-    if not image_b64:
-        return jsonify({"error": "没有图像数据"}), 400
+    return jsonify(response_payload)
 
-    image_bytes = base64.b64decode(image_b64.split(",")[1])
-    detections, annotated_b64 = detect_objects(image_bytes)
-
-    return jsonify({
-        "detections": detections,
-        "annotated_image": annotated_b64
-    })
-
-@app.route("/reset", methods=["POST"])
-def reset():
-    """重置对话历史"""
-    global conversation_history
-    conversation_history = []
-    return jsonify({"status": "ok"})
-
-if __name__ == "__main__":
-    os.makedirs("/root/jewelry_project/static", exist_ok=True)
-    app.run(host="0.0.0.0", port=6006, debug=False)
+if __name__ == '__main__':
+    print("\n" + "="*60)
+    print("🧠 智能零食识别系统 (DeepSeek Powered) 已启动")
+    print(f"📂 工作目录: {BASE_DIR}")
+    print(f"🔑 DeepSeek Key 状态: {'✅ 已加载' if DEEPSEEK_API_KEY else '❌ 缺失'}")
+    print(f"🔑 DashScope Key 状态: {'✅ 已加载' if DASHSCOPE_API_KEY else '❌ 缺失'}")
+    print("="*60)
+    app.run(host='0.0.0.0', port=6006, debug=False, threaded=True)

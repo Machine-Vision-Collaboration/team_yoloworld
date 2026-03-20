@@ -16,7 +16,7 @@ outputs/
 
 # 数据集原始图片（太大，队友本地管理）
 data/raw/
-
+*.jpg
 # 系统文件
 .DS_Store
 *.log

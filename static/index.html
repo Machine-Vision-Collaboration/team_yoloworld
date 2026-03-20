@@ -1,405 +1,293 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>智能零食识别系统</title>
-<style>
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { font-family: "Segoe UI", sans-serif; background: #0f1117; color: #e0e0e0; min-height: 100vh; }
-  h1 { text-align: center; padding: 20px; font-size: 1.6rem; color: #7eb8f7; letter-spacing: 2px; border-bottom: 1px solid #2a2d3a; }
-  .container { display: grid; grid-template-columns: 1fr 2fr; gap: 20px; padding: 20px; max-width: 1500px; margin: 0 auto; }
-  .card { background: #1a1d27; border-radius: 12px; padding: 20px; border: 1px solid #2a2d3a; }
-  .card h2 { font-size: 0.95rem; color: #7eb8f7; margin-bottom: 14px; }
-  .upload-area { border: 2px dashed #3a3d4a; border-radius: 8px; padding: 20px; text-align: center; cursor: pointer; transition: all 0.3s; margin-bottom: 10px; }
-  .upload-area:hover { border-color: #7eb8f7; background: #1f2235; }
-  #preview-img, #result-img { width: 100%; border-radius: 8px; display: none; margin-top: 8px; }
-  .right-panel { display: grid; grid-template-rows: auto 1fr; gap: 20px; }
-  .cart-table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
-  .cart-table th { background: #1f2235; color: #7eb8f7; padding: 8px 12px; text-align: left; font-size: 0.85rem; border-bottom: 1px solid #2a2d3a; }
-  .cart-table td { padding: 8px 12px; border-bottom: 1px solid #1f2235; font-size: 0.9rem; vertical-align: middle; }
-  .cart-table tr:hover td { background: #1f2235; }
-  .qty-control { display: flex; align-items: center; gap: 8px; }
-  .qty-btn { width: 28px; height: 28px; border: none; border-radius: 6px; background: #2563eb; color: white; font-size: 1rem; cursor: pointer; display: flex; align-items: center; justify-content: center; }
-  .qty-btn:hover { background: #1d4ed8; }
-  .qty-btn:disabled { background: #3a3d4a; cursor: not-allowed; }
-  .qty-num { min-width: 24px; text-align: center; font-size: 0.95rem; font-weight: bold; }
-  .del-btn { width: 28px; height: 28px; border: none; border-radius: 6px; background: #7f1d1d; color: #fca5a5; font-size: 0.9rem; cursor: pointer; transition: background 0.2s; }
-  .del-btn:hover { background: #dc2626; color: white; }
-  .total-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-top: 1px solid #2a2d3a; margin-top: 8px; }
-  .total-price { font-size: 1.3rem; font-weight: bold; color: #fb923c; }
-  .confirm-btn { background: #16a34a; color: white; border: none; border-radius: 8px; padding: 10px 24px; cursor: pointer; font-size: 0.95rem; }
-  .confirm-btn:hover { background: #15803d; }
-  .empty-cart { color: #555; font-size: 0.9rem; text-align: center; padding: 20px; }
-  .chat-box { height: 300px; overflow-y: auto; background: #0f1117; border-radius: 8px; padding: 12px; margin-bottom: 10px; border: 1px solid #2a2d3a; }
-  .msg { margin-bottom: 10px; }
-  .msg.ai .bubble { background: #1f3a5f; border-radius: 0 10px 10px 10px; padding: 8px 12px; display: inline-block; max-width: 92%; font-size: 0.88rem; line-height: 1.6; white-space: pre-wrap; }
-  .msg.user .bubble { background: #2d4a2d; border-radius: 10px 0 10px 10px; padding: 8px 12px; display: inline-block; max-width: 92%; font-size: 0.88rem; }
-  .msg.user { text-align: right; }
-  .msg .name { font-size: 0.72rem; color: #666; margin-bottom: 3px; }
-  .input-row { display: flex; gap: 8px; }
-  .input-row input { flex: 1; background: #0f1117; border: 1px solid #3a3d4a; border-radius: 8px; padding: 9px 12px; color: #e0e0e0; font-size: 0.88rem; outline: none; }
-  .input-row input:focus { border-color: #7eb8f7; }
-  .btn { border: none; border-radius: 8px; padding: 9px 16px; cursor: pointer; font-size: 0.88rem; color: white; white-space: nowrap; }
-  .btn-blue { background: #2563eb; } .btn-blue:hover { background: #1d4ed8; }
-  .btn-gray { background: #4a4d5a; } .btn-gray:hover { background: #5a5d6a; }
-  .btn-red { background: #dc2626; } .btn-red:hover { background: #b91c1c; }
-  .btn-green { background: #16a34a; } .btn-green:hover { background: #15803d; }
-  .btn-orange { background: #d97706; } .btn-orange:hover { background: #b45309; }
-  .btn:disabled { background: #3a3d4a; cursor: not-allowed; }
-  .cam-card { grid-column: 1 / -1; }
-  #camera-view { width: 100%; border-radius: 8px; display: none; }
-  #camera-canvas { width: 100%; border-radius: 8px; display: none; }
-  .cam-controls { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
-  .cam-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  .cam-label { font-size: 0.8rem; color: #888; margin-bottom: 6px; }
-  .detection-list { margin-top: 8px; min-height: 24px; }
-  .tag { display: inline-block; background: #1f3a5f; border-radius: 4px; padding: 2px 8px; margin: 2px; font-size: 0.8rem; color: #7eb8f7; }
-  .model-badge { font-size: 0.7rem; padding: 2px 6px; border-radius: 4px; margin-left: 6px; }
-  .badge-qwen { background: #1a3a2a; color: #4ade80; }
-  .badge-deepseek { background: #1a2a3a; color: #7eb8f7; }
-  .badge-yolo { background: #3a2a1a; color: #fb923c; }
-  .loading { color: #888; font-size: 0.85rem; animation: pulse 1s infinite; }
-  .snapshot-flash { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: white; opacity: 0; pointer-events: none; transition: opacity 0.1s; z-index: 9999; }
-  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
-  @media (max-width: 900px) { .container { grid-template-columns: 1fr; } }
-</style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智能零食识别系统 Pro</title>
+    <style>
+        /* 样式保持与之前一致，略作微调 */
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', sans-serif; background: linear-gradient(135deg, #1a1a2e, #16213e); color: #fff; min-height: 100vh; padding: 20px; }
+        .container { max-width: 1400px; margin: 0 auto; }
+        header { text-align: center; margin-bottom: 30px; padding: 20px; background: rgba(255,255,255,0.1); border-radius: 15px; }
+        h1 { font-size: 2.5em; background: linear-gradient(45deg, #00d9ff, #00ff88); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .main-content { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; }
+        @media (max-width: 900px) { .main-content { grid-template-columns: 1fr; } }
+        .card { background: rgba(255,255,255,0.05); border-radius: 15px; padding: 25px; border: 1px solid rgba(255,255,255,0.1); }
+        .upload-section, .camera-section { text-align: center; padding: 20px; border: 2px dashed rgba(255,255,255,0.3); border-radius: 15px; margin-bottom: 20px; }
+        .btn { padding: 10px 20px; border: none; border-radius: 20px; cursor: pointer; font-weight: bold; margin: 5px; transition: transform 0.2s; }
+        .btn:hover { transform: scale(1.05); }
+        .btn-primary { background: linear-gradient(45deg, #00d9ff, #00ff88); color: #000; }
+        .btn-danger { background: linear-gradient(45deg, #ff4444, #ff6b6b); color: white; }
+        .btn-warning { background: linear-gradient(45deg, #ff9800, #ffc107); color: #000; }
+        #imagePreview, #videoElement { max-width: 100%; border-radius: 10px; margin-top: 15px; display: none; }
+        #videoElement { background: #000; }
+        .cart-table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        .cart-table th, .cart-table td { padding: 12px; text-align: left; border-bottom: 1px solid rgba(255,255,255,0.1); }
+        .cart-table th { background: rgba(0,217,255,0.2); color: #00d9ff; }
+        .qty-controls { display: flex; align-items: center; gap: 10px; }
+        .qty-btn { background: rgba(255,255,255,0.1); border: none; color: #fff; width: 25px; height: 25px; border-radius: 50%; cursor: pointer; }
+        .total-section { text-align: right; margin-top: 20px; font-size: 1.5em; color: #ff9800; }
+        .checkout-btn { background: linear-gradient(45deg, #4caf50, #8bc34a); color: white; width: 100%; padding: 15px; border: none; border-radius: 25px; font-size: 18px; cursor: pointer; margin-top: 20px; }
+        .chat-messages { height: 300px; overflow-y: auto; background: rgba(0,0,0,0.3); border-radius: 10px; padding: 20px; margin-bottom: 20px; }
+        .message { margin-bottom: 15px; padding: 12px; border-radius: 10px; max-width: 85%; }
+        .ai-message { background: rgba(0,217,255,0.2); margin-left: auto; }
+        .user-message { background: rgba(255,255,255,0.1); }
+        .chat-input { display: flex; gap: 10px; }
+        .chat-input input { flex: 1; padding: 12px; border: none; border-radius: 25px; background: rgba(255,255,255,0.1); color: #fff; }
+        .loading { text-align: center; color: #00d9ff; padding: 10px; }
+        canvas { display: none; }
+    </style>
 </head>
 <body>
-<div class="snapshot-flash" id="flash"></div>
-<h1>🛒 智能零食识别系统</h1>
-<div class="container">
+    <div class="container">
+        <header>
+            <h1>🛒 智能零食识别系统 Pro</h1>
+            <p>支持自然语言调整识别结果 (如："不要酸奶", "只要饼干")</p>
+        </header>
 
-  <!-- 左侧：图片上传 -->
-  <div class="card">
-    <h2>📷 图片识别 <span class="model-badge badge-yolo">YOLOWorld</span><span class="model-badge badge-qwen">Qwen-VL</span></h2>
-    <div class="upload-area" onclick="document.getElementById('file-input').click()">
-      <input type="file" id="file-input" accept="image/*" onchange="previewImage(event)">
-      <div style="font-size:2rem">⬆️</div>
-      <p style="color:#888;font-size:0.85rem;margin-top:6px;">点击上传图片</p>
-    </div>
-    <img id="preview-img" alt="预览">
-    <img id="result-img" alt="检测结果">
-  </div>
+        <div class="main-content">
+            <!-- 左侧 -->
+            <div class="card">
+                <h2>📷 图像采集</h2>
+                <div class="upload-section">
+                    <input type="file" id="imageInput" accept="image/*" style="display: none;">
+                    <button class="btn btn-primary" onclick="document.getElementById('imageInput').click()">选择文件上传</button>
+                </div>
+                
+                <div class="camera-section">
+                    <h3>📹 摄像头</h3>
+                    <button class="btn btn-primary" id="openCamBtn" onclick="openCamera()">打开摄像头</button>
+                    <button class="btn btn-danger" id="closeCamBtn" onclick="closeCamera()" disabled>关闭</button>
+                    <button class="btn btn-warning" id="captureBtn" onclick="captureAndDetect()" disabled>拍照识别</button>
+                    <video id="videoElement" autoplay playsinline></video>
+                </div>
 
-  <!-- 右侧：购物车 + 对话 -->
-  <div class="right-panel">
-    <div class="card">
-      <h2>🛍️ 购物结算 <span class="model-badge badge-deepseek">DeepSeek</span></h2>
-      <div id="cart-container">
-        <div class="empty-cart">上传图片后自动生成购物清单</div>
-      </div>
-      <div class="total-row" id="total-row" style="display:none;">
-        <span style="color:#aaa;font-size:0.9rem;">合计：</span>
-        <span class="total-price" id="total-price">¥0.0</span>
-        <button class="confirm-btn" onclick="confirmOrder()">✅ 确认结算</button>
-      </div>
-    </div>
-    <div class="card">
-      <h2>💬 AI 对话 <span class="model-badge badge-deepseek">DeepSeek</span></h2>
-      <div class="chat-box" id="chat-box">
-        <div class="msg ai"><div class="name">AI</div><div class="bubble">你好！请上传图片或用摄像头拍照，我会自动识别商品并生成购物清单。</div></div>
-      </div>
-      <div class="input-row">
-        <input type="text" id="question-input" placeholder="有问题可以直接问我..." onkeydown="if(event.key==='Enter')sendMessage()">
-        <button class="btn btn-blue" onclick="sendMessage()" id="send-btn">发送</button>
-        <button class="btn btn-gray" onclick="resetAll()">重置</button>
-      </div>
-    </div>
-  </div>
+                <img id="imagePreview" alt="预览">
+                <div id="statusMsg" style="text-align:center; margin-top:10px;"></div>
+                <canvas id="canvasElement"></canvas>
+            </div>
 
-  <!-- 摄像头 -->
-  <div class="card cam-card">
-    <h2>🎥 实时摄像头识别 <span class="model-badge badge-yolo">YOLOWorld</span></h2>
-    <div class="cam-controls">
-      <button class="btn btn-blue" onclick="startCamera()" id="start-cam-btn">开启摄像头</button>
-      <button class="btn btn-red" onclick="stopCamera()" id="stop-cam-btn" disabled>关闭摄像头</button>
-      <button class="btn btn-orange" onclick="takeSnapshot()" id="snapshot-btn" disabled>📸 拍照并识别</button>
-    </div>
-    <div class="cam-grid">
-      <div><div class="cam-label">原始画面</div><video id="camera-view" autoplay playsinline></video></div>
-      <div><div class="cam-label">实时检测</div><canvas id="camera-canvas"></canvas></div>
-    </div>
-    <div class="detection-list" id="cam-detections">等待摄像头启动...</div>
-  </div>
+            <!-- 右侧 -->
+            <div>
+                <div class="card">
+                    <h2>🛒 购物清单</h2>
+                    <table class="cart-table">
+                        <thead><tr><th>商品</th><th>单价</th><th>数量</th><th>小计</th><th>操作</th></tr></thead>
+                        <tbody id="cartItems"></tbody>
+                    </table>
+                    <div class="total-section">合计: <span id="totalAmount">¥0.0</span></div>
+                    <button class="checkout-btn" onclick="checkout()">✅ 确认结算</button>
+                </div>
 
-</div>
-
-<!-- 隐藏的截图canvas -->
-<canvas id="snapshot-canvas" style="display:none;"></canvas>
-
-<script>
-const PRICE_TABLE = {
-  "apple": 3.0, "banana": 2.0, "orange": 4.0,
-  "sandwich": 8.0, "cake": 15.0, "donut": 5.0,
-  "pizza": 25.0, "hot dog": 6.0, "bottle": 3.5, "cup": 2.5
-};
-const LABEL_CN = {
-  "apple": "苹果", "banana": "香蕉", "orange": "橙子",
-  "sandwich": "三明治", "cake": "蛋糕", "donut": "甜甜圈",
-  "pizza": "披萨", "hot dog": "热狗", "bottle": "瓶装饮料", "cup": "杯装饮料"
-};
-
-let cartData = {};
-let imageAnalyzed = false;
-let lastUploadedFile = null;
-let cameraStream = null;
-let cameraInterval = null;
-
-// ===== 图片上传 =====
-function previewImage(event) {
-  const file = event.target.files[0];
-  if (!file) return;
-  lastUploadedFile = file;
-  const reader = new FileReader();
-  reader.onload = e => {
-    document.getElementById("preview-img").src = e.target.result;
-    document.getElementById("preview-img").style.display = "block";
-    document.getElementById("result-img").style.display = "none";
-  };
-  reader.readAsDataURL(file);
-  setTimeout(() => analyzeImage(file), 300);
-}
-
-async function analyzeImage(file) {
-  addMessage("ai", '<span class="loading">🔍 YOLOWorld 检测中，Qwen-VL 分析图片中...</span>');
-  document.getElementById("send-btn").disabled = true;
-
-  const formData = new FormData();
-  formData.append("image", file);
-
-  try {
-    const res = await fetch("/detect", { method: "POST", body: formData });
-    const data = await res.json();
-
-    document.getElementById("result-img").src = "data:image/jpeg;base64," + data.annotated_image;
-    document.getElementById("result-img").style.display = "block";
-    document.getElementById("preview-img").style.display = "none";
-
-    removeLastLoading();
-    buildCart(data.detections);
-    addMessage("ai", "🟢 Qwen-VL：" + data.description);
-    addMessage("ai", "已生成购物清单，请选择数量后点击确认结算 👆");
-    imageAnalyzed = true;
-  } catch (e) {
-    removeLastLoading();
-    addMessage("ai", "分析失败：" + e.message);
-  }
-  document.getElementById("send-btn").disabled = false;
-}
-
-// ===== 购物车 =====
-function buildCart(detections) {
-  const counts = {};
-  detections.forEach(d => { counts[d.label] = (counts[d.label] || 0) + 1; });
-  cartData = {};
-  Object.entries(counts).forEach(([label, max]) => {
-    cartData[label] = { max, qty: 0, price: PRICE_TABLE[label] || 0 };
-  });
-  renderCart();
-}
-
-function deleteCartItem(label) {
-  delete cartData[label];
-  renderCart();
-}
-
-function renderCart() {
-  const container = document.getElementById("cart-container");
-  if (Object.keys(cartData).length === 0) {
-    container.innerHTML = '<div class="empty-cart">上传图片后自动生成购物清单</div>';
-    document.getElementById("total-row").style.display = "none";
-    return;
-  }
-
-  let html = '<table class="cart-table"><thead><tr><th>商品</th><th>单价</th><th>库存</th><th>数量</th><th>小计</th><th>删除</th></tr></thead><tbody>';
-  Object.entries(cartData).forEach(([label, item]) => {
-    const cn = LABEL_CN[label] || label;
-    const subtotal = (item.qty * item.price).toFixed(1);
-    html += `<tr>
-      <td>${cn}</td>
-      <td>¥${item.price.toFixed(1)}</td>
-      <td>${item.max}</td>
-      <td>
-        <div class="qty-control">
-          <button class="qty-btn" onclick="changeQty('${label}',-1)" ${item.qty<=0?"disabled":""}>−</button>
-          <span class="qty-num">${item.qty}</span>
-          <button class="qty-btn" onclick="changeQty('${label}',1)" ${item.qty>=item.max?"disabled":""}>+</button>
+                <div class="card" style="margin-top: 30px;">
+                    <h2>💬 AI 助手</h2>
+                    <div class="chat-messages" id="chatMessages">
+                        <div class="message ai-message">你好！上传图片后，你可以对我说：“不要酸奶”、“只要饼干”或者“重新识别”。</div>
+                    </div>
+                    <div class="chat-input">
+                        <input type="text" id="chatInput" placeholder="输入指令，例如：排除巧克力..." onkeypress="if(event.key==='Enter') sendChat()">
+                        <button class="btn btn-primary" onclick="sendChat()">发送</button>
+                    </div>
+                </div>
+            </div>
         </div>
-      </td>
-      <td style="color:${item.qty>0?'#fb923c':'#555'}">¥${item.qty>0?subtotal:'--'}</td>
-      <td><button class="del-btn" onclick="deleteCartItem('${label}')" title="删除此项">✕</button></td>
-    </tr>`;
-  });
-  html += '</tbody></table>';
-  container.innerHTML = html;
-  document.getElementById("total-row").style.display = "flex";
-  updateTotal();
-}
+    </div>
 
-function changeQty(label, delta) {
-  const item = cartData[label];
-  item.qty = Math.max(0, Math.min(item.max, item.qty + delta));
-  renderCart();
-}
+    <script>
+        // 生成唯一 Session ID
+        const SESSION_ID = 'session_' + Math.random().toString(36).substr(2, 9);
+        
+        let cart = [];
+        let stream = null;
+        const videoElement = document.getElementById('videoElement');
+        const canvasElement = document.getElementById('canvasElement');
+        
+        // 价格映射 (前端仅做备用，主要依赖后端返回)
+        const defaultPrices = { 'default': 5.0 };
 
-function updateTotal() {
-  const total = Object.values(cartData).reduce((s, i) => s + i.qty * i.price, 0);
-  document.getElementById("total-price").textContent = "¥" + total.toFixed(1);
-}
+        // === 文件上传 ===
+        document.getElementById('imageInput').addEventListener('change', async function(e) {
+            const file = e.target.files[0];
+            if(file) await processFile(file);
+        });
 
-async function confirmOrder() {
-  const items = Object.entries(cartData)
-    .filter(([, i]) => i.qty > 0)
-    .map(([label, i]) => `${LABEL_CN[label]||label}×${i.qty}（¥${(i.qty*i.price).toFixed(1)}）`);
-  if (items.length === 0) { addMessage("ai", "请先选择要购买的商品！"); return; }
-  const total = Object.values(cartData).reduce((s, i) => s + i.qty * i.price, 0);
-  const orderText = items.join("、") + `，合计¥${total.toFixed(1)}`;
-  addMessage("user", "确认购买：" + orderText);
-  try {
-    const res = await fetch("/chat", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: `用户确认购买：${orderText}，请生成简洁收据。` })
-    });
-    const data = await res.json();
-    addMessage("ai", "🔵 " + data.reply);
-  } catch (e) { addMessage("ai", "结算失败：" + e.message); }
-}
+        async function processFile(file) {
+            showStatus('🔍 正在识别...');
+            const formData = new FormData();
+            formData.append('image', file);
+            formData.append('session_id', SESSION_ID);
+            
+            // 显示原图预览
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                const img = document.getElementById('imagePreview');
+                img.src = ev.target.result;
+                img.style.display = 'block';
+            };
+            reader.readAsDataURL(file);
 
-// ===== 对话 =====
-async function sendMessage() {
-  const input = document.getElementById("question-input");
-  const message = input.value.trim();
-  if (!message) return;
-  input.value = "";
-  addMessage("user", message);
-  addMessage("ai", '<span class="loading">🔵 DeepSeek 思考中...</span>');
-  document.getElementById("send-btn").disabled = true;
-  try {
-    const res = await fetch("/chat", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message })
-    });
-    const data = await res.json();
-    removeLastLoading();
-    addMessage("ai", "🔵 " + data.reply);
-  } catch (e) { removeLastLoading(); addMessage("ai", "对话失败：" + e.message); }
-  document.getElementById("send-btn").disabled = false;
-}
+            await callDetect(formData);
+        }
 
-async function resetAll() {
-  await fetch("/reset", { method: "POST" });
-  cartData = {}; imageAnalyzed = false; lastUploadedFile = null;
-  renderCart();
-  document.getElementById("chat-box").innerHTML = `<div class="msg ai"><div class="name">AI</div><div class="bubble">已重置！请重新上传图片。</div></div>`;
-  document.getElementById("preview-img").style.display = "none";
-  document.getElementById("result-img").style.display = "none";
-  document.getElementById("file-input").value = "";
-}
+        // === 调用检测接口 ===
+        async function callDetect(formData) {
+            try {
+                const res = await fetch('/detect', { method: 'POST', body: formData });
+                const data = await res.json();
+                
+                if(data.error) throw new Error(data.error);
+                
+                // 更新图片为带框版本
+                if(data.image_base64) {
+                    document.getElementById('imagePreview').src = data.image_base64;
+                }
+                
+                updateCart(data.detections);
+                showStatus(`✅ 识别完成：${data.count} 件商品`);
+                addChat(`识别完成！发现 ${data.count} 件商品。`, 'ai');
+                
+            } catch (err) {
+                showStatus('❌ ' + err.message);
+                addChat('识别失败: ' + err.message, 'ai');
+            }
+        }
 
-// ===== 摄像头 =====
-async function startCamera() {
-  try {
-    cameraStream = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240 } });
-    const video = document.getElementById("camera-view");
-    video.srcObject = cameraStream;
-    video.style.display = "block";
-    document.getElementById("camera-canvas").style.display = "block";
-    document.getElementById("start-cam-btn").disabled = true;
-    document.getElementById("stop-cam-btn").disabled = false;
-    document.getElementById("snapshot-btn").disabled = false;
-    cameraInterval = setInterval(captureAndDetect, 150);
-  } catch (e) {
-    document.getElementById("cam-detections").textContent = "摄像头访问失败：" + e.message;
-  }
-}
+        // === 购物车逻辑 ===
+        function updateCart(detections) {
+            cart = [];
+            detections.forEach(det => {
+                const existing = cart.find(i => i.name === det.class);
+                if(existing) existing.quantity++;
+                else cart.push({ name: det.class, price: det.price, quantity: 0, stock: 10 });
+            });
+            renderCart();
+        }
 
-function stopCamera() {
-  if (cameraStream) { cameraStream.getTracks().forEach(t => t.stop()); cameraStream = null; }
-  if (cameraInterval) { clearInterval(cameraInterval); cameraInterval = null; }
-  document.getElementById("camera-view").style.display = "none";
-  document.getElementById("camera-canvas").style.display = "none";
-  document.getElementById("start-cam-btn").disabled = false;
-  document.getElementById("stop-cam-btn").disabled = true;
-  document.getElementById("snapshot-btn").disabled = true;
-  document.getElementById("cam-detections").textContent = "等待摄像头启动...";
-}
+        function renderCart() {
+            const tbody = document.getElementById('cartItems');
+            tbody.innerHTML = '';
+            if(cart.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" style="text-align:center">暂无商品</td></tr>';
+                document.getElementById('totalAmount').innerText = '¥0.0';
+                return;
+            }
+            let total = 0;
+            cart.forEach((item, idx) => {
+                const sub = item.price * item.quantity;
+                total += sub;
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${item.name}</td>
+                    <td>¥${item.price.toFixed(1)}</td>
+                    <td>
+                        <div class="qty-controls">
+                            <button class="qty-btn" onclick="updateQty(${idx}, -1)">-</button>
+                            <span>${item.quantity}</span>
+                            <button class="qty-btn" onclick="updateQty(${idx}, 1)">+</button>
+                        </div>
+                    </td>
+                    <td>¥${sub.toFixed(1)}</td>
+                    <td><button class="qty-btn" style="background:#ff4444" onclick="removeItem(${idx})">×</button></td>
+                `;
+                tbody.appendChild(tr);
+            });
+            document.getElementById('totalAmount').innerText = '¥' + total.toFixed(1);
+        }
 
-function takeSnapshot() {
-  const video = document.getElementById("camera-view");
-  if (!video.videoWidth) return;
+        function updateQty(idx, delta) {
+            if(cart[idx].quantity + delta >= 0 && cart[idx].quantity + delta <= cart[idx].stock) {
+                cart[idx].quantity += delta;
+                renderCart();
+            }
+        }
 
-  // 闪光效果
-  const flash = document.getElementById("flash");
-  flash.style.opacity = "0.8";
-  setTimeout(() => { flash.style.opacity = "0"; }, 150);
+        function removeItem(idx) { cart.splice(idx, 1); renderCart(); }
+        function checkout() {
+            const total = cart.reduce((s, i) => s + i.price * i.quantity, 0);
+            if(total === 0) return alert('购物车为空或数量为0');
+            alert(`结算成功！总额 ¥${total.toFixed(1)}`);
+            cart = []; renderCart();
+        }
 
-  // 截图
-  const canvas = document.getElementById("snapshot-canvas");
-  canvas.width = video.videoWidth;
-  canvas.height = video.videoHeight;
-  canvas.getContext("2d").drawImage(video, 0, 0);
+        // === 摄像头逻辑 ===
+        async function openCamera() {
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({ video: true });
+                videoElement.srcObject = stream;
+                videoElement.style.display = 'block';
+                document.getElementById('openCamBtn').disabled = true;
+                document.getElementById('closeCamBtn').disabled = false;
+                document.getElementById('captureBtn').disabled = false;
+            } catch(e) { alert('无法打开摄像头'); }
+        }
+        function closeCamera() {
+            if(stream) stream.getTracks().forEach(t => t.stop());
+            videoElement.style.display = 'none';
+            document.getElementById('openCamBtn').disabled = false;
+            document.getElementById('closeCamBtn').disabled = true;
+            document.getElementById('captureBtn').disabled = true;
+        }
+        function captureAndDetect() {
+            if(!stream) return;
+            canvasElement.width = videoElement.videoWidth;
+            canvasElement.height = videoElement.videoHeight;
+            canvasElement.getContext('2d').drawImage(videoElement, 0, 0);
+            canvasElement.toBlob(blob => {
+                const file = new File([blob], 'cam.jpg', {type:'image/jpeg'});
+                processFile(file);
+            }, 'image/jpeg');
+        }
 
-  // 转成File对象传给上方识别
-  canvas.toBlob(blob => {
-    const file = new File([blob], "snapshot.jpg", { type: "image/jpeg" });
-    lastUploadedFile = file;
+        // === 聊天与上下文逻辑 ===
+        async function sendChat() {
+            const input = document.getElementById('chatInput');
+            const msg = input.value.trim();
+            if(!msg) return;
+            
+            addChat(msg, 'user');
+            input.value = '';
+            
+            try {
+                const res = await fetch('/chat', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ message: msg, session_id: SESSION_ID })
+                });
+                const data = await res.json();
+                
+                addChat(data.reply, 'ai');
+                
+                // 如果后端要求重新识别
+                if(data.action === 're_detect' && data.params) {
+                    showStatus('🤖 AI 正在调整识别结果...');
+                    const formData = new FormData();
+                    formData.append('session_id', SESSION_ID);
+                    formData.append('reuse', 'true'); 
+                    // 直接透传 DeepSeek 生成的参数
+                    if(data.params.exclude) formData.append('exclude', data.params.exclude);
+                    if(data.params.include) formData.append('include', data.params.include);
+    
+                    // 静默调用 detect 接口，更新图片和购物车
+                    await callDetect(formData);
+                }
+            } catch(e) {
+                addChat('通信错误', 'ai');
+            }
+        }
 
-    // 显示在上方预览区
-    const reader = new FileReader();
-    reader.onload = e => {
-      document.getElementById("preview-img").src = e.target.result;
-      document.getElementById("preview-img").style.display = "block";
-      document.getElementById("result-img").style.display = "none";
-    };
-    reader.readAsDataURL(file);
-
-    addMessage("ai", "📸 已拍照，正在分析...");
-    analyzeImage(file);
-
-    // 滚动到顶部让用户看到结果
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }, "image/jpeg", 0.9);
-}
-
-async function captureAndDetect() {
-  const video = document.getElementById("camera-view");
-  const canvas = document.getElementById("camera-canvas");
-  if (!video.videoWidth) return;
-  canvas.width = video.videoWidth;
-  canvas.height = video.videoHeight;
-  const ctx = canvas.getContext("2d");
-  ctx.drawImage(video, 0, 0);
-  const frameB64 = canvas.toDataURL("image/jpeg", 0.5);
-  try {
-    const res = await fetch("/detect_frame", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ frame: frameB64 })
-    });
-    const data = await res.json();
-    const img = new Image();
-    img.onload = () => { ctx.drawImage(img, 0, 0, canvas.width, canvas.height); };
-    img.src = "data:image/jpeg;base64," + data.annotated_image;
-    const tags = [...new Set(data.detections.map(d => d.label))];
-    document.getElementById("cam-detections").innerHTML = tags.length > 0
-      ? "检测到：" + tags.map(t => `<span class="tag">${t}</span>`).join("") : "未检测到物体";
-  } catch (e) {}
-}
-
-function addMessage(role, content) {
-  const box = document.getElementById("chat-box");
-  const div = document.createElement("div");
-  div.className = `msg ${role}`;
-  div.innerHTML = `<div class="name">${role==="ai"?"AI":"你"}</div><div class="bubble">${content}</div>`;
-  box.appendChild(div);
-  box.scrollTop = box.scrollHeight;
-}
-
-function removeLastLoading() {
-  const box = document.getElementById("chat-box");
-  const loadings = box.querySelectorAll(".loading");
-  if (loadings.length > 0) loadings[loadings.length-1].closest(".msg").remove();
-}
-</script>
+        function addChat(text, sender) {
+            const div = document.createElement('div');
+            div.className = `message ${sender}-message`;
+            div.textContent = text;
+            document.getElementById('chatMessages').appendChild(div);
+            document.getElementById('chatMessages').scrollTop = 99999;
+        }
+        
+        function showStatus(msg) {
+            document.getElementById('statusMsg').textContent = msg;
+            setTimeout(() => document.getElementById('statusMsg').textContent = '', 5000);
+        }
+    </script>
 </body>
 </html>
