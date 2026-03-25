@@ -144,8 +144,11 @@
                 }
                 
                 updateCart(data.detections);
-                showStatus(`✅ 识别完成：${data.count} 件商品`);
-                addChat(`识别完成！发现 ${data.count} 件商品。`, 'ai');
+                // 优先使用后端生成的 summary
+                const summary = data.summary || `识别完成！发现 ${data.count} 件商品。`;
+
+                showStatus(`✅ ${summary}`);
+                addChat(summary, 'ai');
                 
             } catch (err) {
                 showStatus('❌ ' + err.message);

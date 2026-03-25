@@ -84,15 +84,29 @@ def load_prices():
 load_model()
 load_prices()
 
-def get_price(class_name):
-    """获取商品价格，支持模糊匹配"""
+def get_item_info(class_name):
+    """获取商品完整信息，支持模糊匹配"""
     if class_name in price_map:
         return price_map[class_name]
-    # 模糊匹配
+
     for k, v in price_map.items():
         if k in class_name or class_name in k:
             return v
-    return 5.0  # 默认价格
+
+    return {
+        "price": 5.0,
+        "display_name": class_name,
+        "type": "unknown",
+        "health": "unknown"
+    }
+
+
+def get_price(class_name):
+    return get_item_info(class_name)["price"]
+
+
+def get_display_name(class_name):
+    return get_item_info(class_name)["display_name"]
 
 # ================= DeepSeek 智能核心 =================
 
@@ -245,7 +259,7 @@ def detect():
         return jsonify({'error': 'Model not loaded'}), 500
 
     # 2. YOLO 推理
-    results = model.predict(source=image, conf=0.25, save=False, verbose=False)
+    results = model.predict(source=image, conf=0.50, save=False, verbose=False)
     result = results[0]
     
     filtered_detections = []
@@ -263,12 +277,16 @@ def detect():
             if include_list and class_name not in include_list:
                 continue
             
-            price = get_price(class_name)
+            item_info = get_item_info(class_name)
+
             filtered_detections.append({
                 'box': [round(x1, 2), round(y1, 2), round(x2, 2), round(y2, 2)],
                 'confidence': round(conf, 3),
                 'class': class_name,
-                'price': price,
+                'display_name': item_info['display_name'],
+                'price': item_info['price'],
+                'type': item_info['type'],
+                'health': item_info['health'],
                 'class_id': cls_id
             })
 
@@ -304,12 +322,15 @@ def detect():
     # 4. 更新会话状态
     session_store[session_id]['last_detections'] = filtered_detections
     session_store[session_id]['last_image_base64'] = f"data:image/jpeg;base64,{img_base64}"
+
+    summary = generate_summary(filtered_detections)
     
     return jsonify({
         'detections': filtered_detections,
         'image_base64': f"data:image/jpeg;base64,{img_base64}",
         'status': 'success',
         'count': len(filtered_detections),
+        'summary': summary, 
         'message': f"Filtered by exclude:{exclude_list}, include:{include_list}" if (exclude_list or include_list) else "Original detection"
     })
 
@@ -360,6 +381,44 @@ def chat():
         context['chat_history'].append({"role": "assistant", "content": reply_text})
 
     return jsonify(response_payload)
+
+
+def generate_summary(detections):
+    """根据检测结果生成中文总结"""
+    if not detections:
+        return "本次没有识别到商品。"
+
+    total_price = sum(d["price"] for d in detections)
+
+    name_counts = {}
+    type_counts = {}
+    health_counts = {}
+
+    for d in detections:
+        name = d.get("display_name", d["class"])
+        name_counts[name] = name_counts.get(name, 0) + 1
+
+        item_type = d.get("type", "unknown")
+        type_counts[item_type] = type_counts.get(item_type, 0) + 1
+
+        health = d.get("health", "unknown")
+        health_counts[health] = health_counts.get(health, 0) + 1
+
+    item_parts = []
+    for name, cnt in name_counts.items():
+        item_parts.append(f"{name}{cnt}件")
+    item_text = "、".join(item_parts)
+
+    summary = f"识别到 {len(detections)} 件商品，分别是：{item_text}，总价约 {round(total_price, 2)} 元。"
+
+    if health_counts.get("junk", 0) + health_counts.get("high_sugar", 0) >= 2:
+        summary += " 当前高热量或高糖零食偏多，建议适量食用。"
+    elif health_counts.get("healthy", 0) >= 2:
+        summary += " 当前商品搭配相对健康。"
+    elif type_counts.get("drink", 0) >= 2:
+        summary += " 当前饮品类商品较多。"
+
+    return summary
 
 if __name__ == '__main__':
     print("\n" + "="*60)
