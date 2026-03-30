@@ -1,107 +1,186 @@
-# 🍿 Snack Detection Project (零食检测系统)
+# 🍿 Snack Detection System（零食检测系统）
 
-基于 **YOLO** 目标检测算法构建的零食识别与计数系统。本项目实现了从数据训练、模型评估到 Web 可视化展示的全流程，能够实时检测图像中的零食种类并统计数量。
+基于 **YOLO / YOLO-World** 的多类别零食检测与计数系统，实现从数据构建、模型训练到 Web 部署的完整流程。
+
+---
+
+## 📌 项目简介
+
+本项目针对日常场景中的零食识别问题，构建了一个完整的目标检测系统，支持：
+
+* 多类别零食识别（19类）
+* 图像上传实时检测
+* 数量统计与结果展示
+* 模型优化与对比分析
+
+系统采用 **深度学习目标检测模型（YOLO）**，并通过 **负样本增强 + 干扰数据集** 的方式显著降低误检率。
+
+---
 
 ## ✨ 主要功能
 
-- **🎯 高精度检测**：使用优化的 YOLO 模型，准确识别多种零食类别。
-- **📊 实时可视化**：通过 Web 界面上传图像，实时显示检测框、类别及置信度。
-- **📈 训练与评估**：包含完整的训练脚本和评估工具，支持自定义数据集。
-- **💾 模型管理**：自动保存最佳模型 (`best_snack.pt`)，方便部署。
-- **🚀 轻量级部署**：基于 Flask 的轻量级 Web 服务，易于扩展。
+* 🎯 **多类别检测**：支持 19 类零食识别
+* 📊 **实时检测展示**：Web 页面显示检测框 + 置信度
+* 🧠 **模型优化机制**：支持模型版本切换（优化前 / 优化后）
+* 🚫 **误检抑制**：通过背景负样本降低白墙/空场景误检
+* 🔄 **完整训练流程**：支持自定义数据集训练与微调
+
+---
 
 ## 📂 项目结构
 
-```text
+```
 snack_detection/
-├── configs/                # 配置文件
-│   └── snack_prices.json   # 零食价格/类别配置
-├── models/                 # 模型权重
-│   └── best_snack.pt       # ✅ 最佳训练模型
-├── scripts/                # 核心脚本
-│   ├── train.py            # 训练脚本
-│   ├── evaluate.py         # 评估脚本
-│   └── visualize_results.py # 结果可视化工具
-├── static/                 # Web 静态资源
-│   └── index.html          # 前端展示页面
-├── uploads/                # (本地) 用户上传的临时图片 (*.gitignore)
-├── runs/                   # (本地) 训练日志与结果 (*.gitignore)
-├── snack_app.py            # Web 应用入口
-├── .gitignore              # Git 忽略规则
-└── README.md               # 项目说明文档
+├── models/
+│   ├── best_snack_before_added.pt   # 原始模型（无负样本）
+│   ├── best_snack_after_added.pt    # 优化模型（加入干扰数据）
+├── runs/                            # 训练输出（已忽略）
+├── scripts/                         # 训练 / 评估脚本
+├── configs/                         # 数据配置
+├── static/                          # 前端资源
+├── snack_app.py                     # Flask 后端
+├── .gitignore
+├── README.md
 ```
 
-## 🚀 快速开始
+---
 
-### 1. 环境准备
+## 🧪 数据集说明
 
-确保已安装 Python 3.8+ 和必要的依赖库：
+### 原始数据集
+
+* 零食图片约 300 张
+* 数据增强后约 700 张
+* 包含 19 类目标
+
+### 新增数据（本项目优化重点）
+
+1️⃣ **Background（背景负样本）**
+
+* 白墙、空桌面等
+* 无目标（空标签）
+
+👉 用于减少“无物体时误检”
+
+---
+
+2️⃣ **Interference（干扰数据）**
+
+* 非目标物体
+* 有标注但不属于目标类别
+
+👉 用于提升模型区分能力
+
+---
+
+## 🚀 模型训练策略
+
+本项目采用 **微调（Finetune）策略**：
+
+* 基于已有最佳模型继续训练
+* 不重新训练全模型
+* 快速收敛，提高效率
+
+训练命令示例：
 
 ```bash
-pip install ultralytics opencv-python flask torch torchvision
+python train.py --data configs/data.yaml --model models/best_snack_before_added.pt --epochs 30 --batch 32 --imgsz 640
 ```
 
-### 2. 运行训练 (可选)
+---
 
-如果你需要重新训练模型：
+## 📈 模型对比分析（核心亮点）
 
-```bash
-python scripts/train.py --data data/snack.yaml --epochs 100 --imgsz 640
-```
-*训练完成后，最佳模型会自动保存在 `models/best_snack.pt`。*
+| 项目       | 原始模型   | 优化模型        |
+| -------- | ------ | ----------- |
+| 训练数据     | 仅目标数据  | + 背景 + 干扰数据 |
+| 白墙误检     | ❌ 存在   | ✅ 显著减少      |
+| 空场景误检    | ❌ 存在   | ✅ 基本消除      |
+| 复杂背景     | ⚠️ 易误判 | ✅ 更稳定       |
+| mAP50    | ≈0.995 | ≈0.995      |
+| mAP50-95 | ≈0.86  | ≈0.868      |
 
-### 3. 启动 Web 应用
+👉 **结论：**
+在不降低检测精度的情况下，有效降低误检率，提高模型鲁棒性。
 
-启动本地服务器进行演示：
+---
+
+## 🌐 Web 使用方法
+
+启动后端：
 
 ```bash
 python snack_app.py
 ```
 
-然后在浏览器访问：`http://127.0.0.1:5000`
+访问：
 
-### 4. 运行评估
-
-对测试集进行评估：
-
-```bash
-python scripts/evaluate.py --weights models/best_snack.pt
+```
+http://localhost:6006
 ```
 
-## ⚙️ 配置说明
+功能：
 
-- **类别配置**：修改 `configs/snack_prices.json` 可以调整零食的类别名称或关联价格信息。
-- **模型路径**：默认读取 `models/best_snack.pt`，如需更换模型，请修改 `snack_app.py` 中的加载路径。
-
-## 📷 效果展示
-
-> 此处可放置检测效果的截图。
-> (由于测试图片 `test_image.jpg` 已从仓库移除以节省空间，请在本地运行项目查看实时效果)
-
-## 📝 注意事项
-
-- `runs/` 和 `uploads/` 目录包含训练日志和临时上传文件，已通过 `.gitignore` 忽略，不会上传到仓库。
-- Jupyter Notebook 的自动备份文件 (`.ipynb_checkpoints`) 也已忽略，保持仓库整洁。
-- 模型文件 `best_snack.pt` 已包含在仓库中，无需重新下载。
-
-## 🤝 贡献者
-
-- **项目名称**: Snack Detection
-- **开发时间**: 2026
-- **核心框架**: PyTorch / Ultralytics YOLO / Flask
+* 上传图片
+* 自动检测零食
+* 显示类别 + 数量
 
 ---
-*Made with ❤️ for Snack Lovers*
+
+## 🔁 模型切换（推荐）
+
+在 `snack_app.py` 中：
+
+```python
+MODEL_PATH = os.path.join(BASE_DIR, 'models', 'best_snack_before_added.pt')##修改用微调后的旧模型
+MODEL_PATH = os.path.join(BASE_DIR, 'models', 'best_snack_after_added.pt')##修改用微调后的新模型
 ```
 
-### 📝 最后一步：提交新的 README
+---
 
-保存好上面的内容后，执行：
+## 💡 项目亮点（可写报告/答辩）
 
-```bash
-git add README.md
-git commit -m "docs: 更新 README 文档，移除测试图片引用并优化结构"
-git push
-```
+1️⃣ 引入负样本（Background）降低误检
+2️⃣ 构建干扰数据集提升鲁棒性
+3️⃣ 基于已有模型进行微调，提高训练效率
+4️⃣ 支持模型版本切换与效果对比
+5️⃣ 完整工程流程（训练 + 部署 + 可视化）
 
-这样你的仓库就既干净又专业了！
+---
+
+## 📊 检测效果对比
+
+| 原始模型（误检） | 优化后模型（改进） |
+|----------------|----------------|
+| ![](assets/old_model_result.png) | ![](assets/new_model_result.png) |
+
+---
+
+## 📌 可改进方向
+
+* 引入更多复杂场景数据
+* 使用更大模型（YOLOv8x / YOLO-World增强版）
+* 引入多模态（VLM）提升理解能力
+* 优化小目标检测效果
+
+---
+
+## 📎 运行环境
+
+* Python 3.8
+* PyTorch 2.0
+* CUDA 11.8
+* GPU: RTX 3090 / 4080
+
+---
+
+## 👨‍💻 作者
+
+智能制造工程课程项目
+基于 YOLO 的零食检测系统
+
+---
+
+## 📌 总结一句话（可以写报告）
+
+本项目通过引入背景负样本与干扰数据集，在保持检测精度的前提下显著降低误检率，实现了更加稳定可靠的目标检测系统。
