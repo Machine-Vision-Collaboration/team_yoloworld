@@ -1,0 +1,116 @@
+{
+    "Instant_Noodles": {
+      "price": 3.9,
+      "display_name": "方便面",
+      "type": "staple",
+      "health": "high_calorie"
+    },
+    "Potato_Chips": {
+      "price": 6.9,
+      "display_name": "薯片",
+      "type": "snack",
+      "health": "junk"
+    },
+    "Chocolate": {
+      "price": 9.9,
+      "display_name": "巧克力",
+      "type": "snack",
+      "health": "junk"
+    },
+    "Eight_Treasures_Porridge": {
+      "price": 3.2,
+      "display_name": "八宝粥",
+      "type": "drink",
+      "health": "normal"
+    },
+    "Fruit_Jelly": {
+      "price": 3.2,
+      "display_name": "果冻",
+      "type": "snack",
+      "health": "high_sugar"
+    },
+    "Spicy_Gluten_Strips": {
+      "price": 1.9,
+      "display_name": "辣条",
+      "type": "snack",
+      "health": "junk"
+    },
+    "Liuliumei_Preserved_Plum": {
+      "price": 3.9,
+      "display_name": "溜溜梅",
+      "type": "snack",
+      "health": "normal"
+    },
+    "Mini_Milk_Biscuits": {
+      "price": 4.5,
+      "display_name": "牛奶小饼干",
+      "type": "snack",
+      "health": "normal"
+    },
+    "Yogurt": {
+      "price": 3.9,
+      "display_name": "酸奶",
+      "type": "drink",
+      "health": "healthy"
+    },
+    "Ham_Sausage": {
+      "price": 1.0,
+      "display_name": "火腿肠",
+      "type": "protein",
+      "health": "processed"
+    },
+    "Yat_Potato_Sticks": {
+      "price": 2.9,
+      "display_name": "呀土豆",
+      "type": "snack",
+      "health": "junk"
+    },
+    "Oreo": {
+      "price": 3.9,
+      "display_name": "奥利奥",
+      "type": "snack",
+      "health": "high_sugar"
+    },
+    "Chicken_Feet": {
+      "price": 4.4,
+      "display_name": "鸡爪",
+      "type": "snack",
+      "health": "normal"
+    },
+    "Dried_Mango": {
+      "price": 3.9,
+      "display_name": "芒果干",
+      "type": "snack",
+      "health": "high_sugar"
+    },
+    "Sunflower_Seeds": {
+      "price": 1.0,
+      "display_name": "瓜子",
+      "type": "snack",
+      "health": "normal"
+    },
+    "Bread": {
+      "price": 1.0,
+      "display_name": "面包",
+      "type": "staple",
+      "health": "normal"
+    },
+    "Marinated_Tea_Egg": {
+      "price": 1.4,
+      "display_name": "茶叶蛋",
+      "type": "protein",
+      "health": "healthy"
+    },
+    "Lollipop": {
+      "price": 0.4,
+      "display_name": "棒棒糖",
+      "type": "snack",
+      "health": "high_sugar"
+    },
+    "Yogurt_Drink": {
+      "price": 1.5,
+      "display_name": "乳酸菌饮料",
+      "type": "drink",
+      "health": "high_sugar"
+    }
+  }
