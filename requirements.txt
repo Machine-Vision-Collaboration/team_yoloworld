@@ -1,0 +1,8 @@
+ultralytics
+flask
+flask-cors
+openai
+dashscope
+python-dotenv
+pillow
+torch>=2.0.0

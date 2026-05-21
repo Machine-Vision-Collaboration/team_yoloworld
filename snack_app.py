@@ -13,14 +13,14 @@ import requests
 from dotenv import load_dotenv
 
 # 加载 .env 环境变量
-load_dotenv('/root/autodl-tmp/snack_detection/.env')
+load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 
 app = Flask(__name__)
 CORS(app)
 
 # ================= 配置与全局变量 =================
-BASE_DIR = '/root/autodl-tmp/snack_detection'
-MODEL_PATH = os.path.join(BASE_DIR, 'models', 'best_snack_before_added.pt')##修改用什么微调后的模型
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+MODEL_PATH = os.path.join(BASE_DIR, 'models', 'best_snack_after_added.pt')##修改用什么微调后的模型
 PRICE_FILE = os.path.join(BASE_DIR, 'configs', 'snack_prices.json')
 STATIC_DIR = os.path.join(BASE_DIR, 'static')
 UPLOAD_FOLDER = os.path.join(BASE_DIR, 'uploads')
