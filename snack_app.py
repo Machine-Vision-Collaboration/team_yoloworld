@@ -1,7 +1,7 @@
 import os
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
-from ultralytics import YOLO
+from ultralytics import YOLO, YOLOWorld
 import cv2
 import numpy as np
 import base64
@@ -25,6 +25,8 @@ PRICE_FILE = os.path.join(BASE_DIR, 'configs', 'snack_prices.json')
 STATIC_DIR = os.path.join(BASE_DIR, 'static')
 UPLOAD_FOLDER = os.path.join(BASE_DIR, 'uploads')
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+model = None
+world_model = None
 
 # 从环境变量获取 API Key
 DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY")
@@ -44,17 +46,34 @@ session_store = {}
 # ================= 初始化函数 =================
 
 def load_model():
-    global model, ALL_CATEGORIES
+    global model, world_model, ALL_CATEGORIES
+
     if os.path.exists(MODEL_PATH):
         try:
             model = YOLO(MODEL_PATH)
             ALL_CATEGORIES = list(model.names.values())
-            print(f"✅ 模型加载成功 | 类别数: {len(ALL_CATEGORIES)}")
+            print(f"✅ 零食模型加载成功 | 类别数: {len(ALL_CATEGORIES)}")
             print(f"   类别列表: {ALL_CATEGORIES}")
-            return True
         except Exception as e:
-            print(f"❌ 模型加载失败: {e}")
-    return False
+            print(f"❌ 零食模型加载失败: {e}")
+            return False
+    else:
+        print(f"❌ 未找到零食模型: {MODEL_PATH}")
+        return False
+
+    try:
+        wworld_model = YOLOWorld(os.path.join(BASE_DIR, "models", "yolov8s-worldv2.pt"))
+        world_model.set_classes([
+            "table", "desk", "cup", "bottle", "phone",
+            "keyboard", "mouse", "book", "laptop",
+            "plate", "bag", "box"
+        ])
+        print("✅ YOLO-World 场景模型加载成功")
+    except Exception as e:
+        world_model = None
+        print(f"⚠️ YOLO-World 场景模型加载失败，仅使用零食模型: {e}")
+
+    return True
 
 def load_prices():
     global price_map
@@ -261,7 +280,34 @@ def detect():
     # 2. YOLO 推理
     results = model.predict(source=image, conf=0.50, save=False, verbose=False)
     result = results[0]
-    
+    world_detections = []
+
+    if world_model is not None:
+        try:
+            world_results = world_model.predict(
+                source=image,
+                conf=0.25,
+                save=False,
+                verbose=False,
+                device="cpu"
+            )
+            world_result = world_results[0]
+
+            if world_result.boxes is not None:
+                for box in world_result.boxes:
+                    x1, y1, x2, y2 = box.xyxy[0].tolist()
+                    conf = float(box.conf[0])
+                    cls_id = int(box.cls[0])
+                    class_name = world_result.names[cls_id]
+
+                    world_detections.append({
+                        "box": [round(x1, 2), round(y1, 2), round(x2, 2), round(y2, 2)],
+                        "confidence": round(conf, 3),
+                        "class": class_name
+                    })
+        except Exception as e:
+            print(f"⚠️ YOLO-World 场景识别失败: {e}")
+
     filtered_detections = []
     
     if result.boxes is not None:
@@ -323,7 +369,7 @@ def detect():
     session_store[session_id]['last_detections'] = filtered_detections
     session_store[session_id]['last_image_base64'] = f"data:image/jpeg;base64,{img_base64}"
 
-    summary = generate_summary(filtered_detections)
+    summary = generate_vlm_summary(filtered_detections, world_detections, image.size)
     
     return jsonify({
         'detections': filtered_detections,
@@ -382,6 +428,113 @@ def chat():
 
     return jsonify(response_payload)
 
+def get_position_label(box, image_size):
+    """根据检测框中心点判断图像位置"""
+    w, h = image_size
+    x1, y1, x2, y2 = box
+    cx = (x1 + x2) / 2
+    cy = (y1 + y2) / 2
+
+    if cx < w / 3:
+        x_pos = "左侧"
+    elif cx > w * 2 / 3:
+        x_pos = "右侧"
+    else:
+        x_pos = "中间"
+
+    if cy < h / 3:
+        y_pos = "上方"
+    elif cy > h * 2 / 3:
+        y_pos = "下方"
+    else:
+        y_pos = "中部"
+
+    if x_pos == "中间" and y_pos == "中部":
+        return "画面中央"
+    return f"画面{y_pos}{x_pos}"
+
+
+def generate_vlm_summary(detections, image_size):
+    """轻量 VLM 描述：YOLO框信息 + 类别 + 空间位置 -> 中文描述"""
+    if not detections:
+        return "本次没有识别到商品。画面中未检测到明确的零食目标。"
+
+    # 先保留原来的统计总结
+    base_summary = generate_summary(detections)
+
+    # 生成空间位置描述
+    position_parts = []
+    for d in detections:
+        name = d.get("display_name", d.get("class", "商品"))
+        pos = get_position_label(d["box"], image_size)
+        conf = d.get("confidence", 0)
+        position_parts.append(f"{pos}有一个{name}，置信度约{round(conf * 100, 1)}%")
+
+    # 避免太长，只展示前 5 个
+    if len(position_parts) > 5:
+        position_text = "；".join(position_parts[:5]) + f"；另外还检测到{len(position_parts) - 5}个目标。"
+    else:
+        position_text = "；".join(position_parts) + "。"
+
+    vlm_summary = (
+        base_summary
+        + " 从空间位置看，"
+        + position_text
+    )
+
+    return vlm_summary
+
+def get_position_label(box, image_size):
+    w, h = image_size
+    x1, y1, x2, y2 = box
+    cx = (x1 + x2) / 2
+    cy = (y1 + y2) / 2
+
+    if cx < w / 3:
+        x_pos = "左侧"
+    elif cx > w * 2 / 3:
+        x_pos = "右侧"
+    else:
+        x_pos = "中间"
+
+    if cy < h / 3:
+        y_pos = "上方"
+    elif cy > h * 2 / 3:
+        y_pos = "下方"
+    else:
+        y_pos = "中部"
+
+    if x_pos == "中间" and y_pos == "中部":
+        return "画面中央"
+    return f"画面{y_pos}{x_pos}"
+
+
+def generate_vlm_summary(snack_detections, world_detections, image_size):
+    if not snack_detections:
+        return "本次没有识别到目标零食。"
+
+    base_summary = generate_summary(snack_detections)
+
+    scene_text = ""
+    if world_detections:
+        scene_names = []
+        for d in world_detections:
+            name = d["class"]
+            if name not in scene_names:
+                scene_names.append(name)
+
+        if scene_names:
+            scene_text = " YOLO-World 同时检测到画面中可能存在：" + "、".join(scene_names[:5]) + "。"
+
+    position_parts = []
+    for d in snack_detections:
+        name = d.get("display_name", d.get("class", "商品"))
+        pos = get_position_label(d["box"], image_size)
+        position_parts.append(f"{pos}有一个{name}")
+
+    position_text = " 从空间位置看，" + "；".join(position_parts[:5]) + "。"
+
+    return base_summary + scene_text + position_text
 
 def generate_summary(detections):
     """根据检测结果生成中文总结"""
