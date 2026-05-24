@@ -376,6 +376,61 @@ def generate_vlm_summary(snack_detections, world_detections, image_size):
     return base_summary + scene_text + relation_text
 
 
+def run_snack_detection(image, exclude_list, include_list, imgsz=None):
+    """执行零食模型推理并返回过滤后的检测结果"""
+    if imgsz:
+        results = model.predict(source=image, conf=0.50, save=False, verbose=False, device="cpu", imgsz=imgsz)
+    else:
+        results = model.predict(source=image, conf=0.50, save=False, verbose=False, device="cpu")
+
+    result = results[0]
+    filtered_detections = []
+
+    if result.boxes is not None:
+        for box in result.boxes:
+            x1, y1, x2, y2 = box.xyxy[0].tolist()
+            conf = float(box.conf[0])
+            cls_id = int(box.cls[0])
+            class_name = result.names[cls_id]
+
+            if exclude_list and class_name in exclude_list:
+                continue
+            if include_list and class_name not in include_list:
+                continue
+
+            item_info = get_item_info(class_name)
+
+            filtered_detections.append({
+                "box": [round(x1, 2), round(y1, 2), round(x2, 2), round(y2, 2)],
+                "confidence": round(conf, 3),
+                "class": class_name,
+                "display_name": item_info.get("display_name", class_name),
+                "price": float(item_info.get("price", 5.0)),
+                "type": item_info.get("type", "unknown"),
+                "health": item_info.get("health", "unknown"),
+                "class_id": cls_id
+            })
+
+    return filtered_detections
+
+
+def build_live_counts(detections):
+    """根据检测结果生成前端实时展示的统计"""
+    counts = {}
+    for det in detections:
+        key = det.get("display_name", det.get("class", "未知"))
+        if key not in counts:
+            counts[key] = {
+                "display_name": key,
+                "count": 0
+            }
+        counts[key]["count"] += 1
+
+    items = list(counts.values())
+    items.sort(key=lambda x: x["count"], reverse=True)
+    return items
+
+
 # ================= DeepSeek 智能核心 =================
 
 def call_deepseek_agent(session_id, user_message, last_detections):
@@ -498,34 +553,7 @@ def detect():
         return jsonify({"error": "Model not loaded"}), 500
 
     # 1. 零食模型推理：只负责前端框、购物清单和结算
-    results = model.predict(source=image, conf=0.50, save=False, verbose=False, device="cpu")
-    result = results[0]
-
-    filtered_detections = []
-    if result.boxes is not None:
-        for box in result.boxes:
-            x1, y1, x2, y2 = box.xyxy[0].tolist()
-            conf = float(box.conf[0])
-            cls_id = int(box.cls[0])
-            class_name = result.names[cls_id]
-
-            if exclude_list and class_name in exclude_list:
-                continue
-            if include_list and class_name not in include_list:
-                continue
-
-            item_info = get_item_info(class_name)
-
-            filtered_detections.append({
-                "box": [round(x1, 2), round(y1, 2), round(x2, 2), round(y2, 2)],
-                "confidence": round(conf, 3),
-                "class": class_name,
-                "display_name": item_info.get("display_name", class_name),
-                "price": float(item_info.get("price", 5.0)),
-                "type": item_info.get("type", "unknown"),
-                "health": item_info.get("health", "unknown"),
-                "class_id": cls_id
-            })
+    filtered_detections = run_snack_detection(image, exclude_list, include_list)
 
     # 2. YOLO-World 场景推理：不参与画框，只参与 VLM 描述
     world_detections = []
@@ -596,6 +624,30 @@ def detect():
         "count": len(filtered_detections),
         "summary": summary,
         "message": f"Filtered by exclude:{exclude_list}, include:{include_list}" if (exclude_list or include_list) else "Original detection"
+    })
+
+
+@app.route("/detect_live", methods=["POST"])
+def detect_live():
+    """轻量实时检测：返回统计，不回传图片"""
+    if model is None:
+        return jsonify({"error": "Model not loaded"}), 500
+
+    file = request.files.get("image") or request.files.get("file")
+    if not file:
+        return jsonify({"error": "No image provided"}), 400
+
+    try:
+        image = Image.open(file.stream).convert("RGB")
+    except Exception:
+        return jsonify({"error": "Invalid image"}), 400
+
+    detections = run_snack_detection(image, [], [], imgsz=640)
+    items = build_live_counts(detections)
+
+    return jsonify({
+        "items": items,
+        "count": len(detections)
     })
 
 

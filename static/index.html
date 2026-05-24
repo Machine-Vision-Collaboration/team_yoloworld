@@ -197,6 +197,47 @@ body {
     border: 1px solid var(--border);
 }
 
+.upload-box .preview {
+    margin-top: 14px;
+}
+
+.live-panel {
+    margin-top: 14px;
+    background: #f8fafc;
+    border-radius: 18px;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    text-align: left;
+}
+
+.live-title {
+    font-weight: 900;
+    color: var(--blue);
+    font-size: 14px;
+    margin-bottom: 6px;
+}
+
+.live-status {
+    color: var(--muted);
+    font-size: 12px;
+    margin-bottom: 10px;
+}
+
+.live-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.live-item {
+    padding: 6px 10px;
+    border-radius: 999px;
+    background: var(--light-blue);
+    color: #244761;
+    font-size: 13px;
+    font-weight: 800;
+}
+
 #imagePreview,
 #videoElement {
     width: 100%;
@@ -437,6 +478,9 @@ canvas {
             <div class="upload-box">
                 <input type="file" id="imageInput" accept="image/*" style="display:none;">
                 <button class="btn btn-primary" onclick="document.getElementById('imageInput').click()">选择图片上传</button>
+                <div class="preview">
+                    <img id="imagePreview" alt="检测结果预览">
+                </div>
             </div>
 
             <div class="camera-box">
@@ -444,11 +488,15 @@ canvas {
                 <button class="btn btn-blue" id="openCamBtn" onclick="openCamera()">打开摄像头</button>
                 <button class="btn btn-danger" id="closeCamBtn" onclick="closeCamera()" disabled>关闭</button>
                 <button class="btn btn-warning" id="captureBtn" onclick="captureAndDetect()" disabled>拍照识别</button>
+                <button class="btn btn-primary" id="liveToggleBtn" onclick="toggleLiveDetect()" disabled>开启实时识别</button>
                 <video id="videoElement" autoplay playsinline></video>
-            </div>
-
-            <div class="preview">
-                <img id="imagePreview" alt="检测结果预览">
+                <div class="live-panel">
+                    <div class="live-title">实时识别结果</div>
+                    <div class="live-status" id="liveStatus">未开启</div>
+                    <div class="live-list" id="liveList">
+                        <span class="live-item">等待开启摄像头</span>
+                    </div>
+                </div>
             </div>
 
             <div id="statusMsg"></div>
@@ -527,6 +575,8 @@ const SESSION_ID = 'session_' + Math.random().toString(36).substring(2, 11);
 
 let cart = [];
 let stream = null;
+let liveTimer = null;
+let liveRequestInFlight = false;
 
 const videoElement = document.getElementById('videoElement');
 const canvasElement = document.getElementById('canvasElement');
@@ -730,6 +780,9 @@ async function openCamera() {
         document.getElementById('openCamBtn').disabled = true;
         document.getElementById('closeCamBtn').disabled = false;
         document.getElementById('captureBtn').disabled = false;
+        document.getElementById('liveToggleBtn').disabled = false;
+
+        startLiveDetect();
 
         showStatus('📹 摄像头已打开');
 
@@ -745,12 +798,15 @@ function closeCamera() {
         stream = null;
     }
 
+    stopLiveDetect(true);
+
     videoElement.srcObject = null;
     videoElement.style.display = 'none';
 
     document.getElementById('openCamBtn').disabled = false;
     document.getElementById('closeCamBtn').disabled = true;
     document.getElementById('captureBtn').disabled = true;
+    document.getElementById('liveToggleBtn').disabled = true;
 
     showStatus('摄像头已关闭');
 }
@@ -784,6 +840,126 @@ function captureAndDetect() {
 
         await processFile(file);
     }, 'image/jpeg', 0.92);
+}
+
+function toggleLiveDetect() {
+    if (liveTimer) {
+        stopLiveDetect(false);
+    } else {
+        startLiveDetect();
+    }
+}
+
+function startLiveDetect() {
+    if (!stream || liveTimer) {
+        return;
+    }
+
+    setLiveStatus('实时识别中...');
+    setLiveButtonState(true);
+
+    liveTimer = setInterval(() => {
+        captureAndDetectLive();
+    }, 1200);
+}
+
+function stopLiveDetect(resetHint) {
+    if (liveTimer) {
+        clearInterval(liveTimer);
+        liveTimer = null;
+    }
+
+    setLiveButtonState(false);
+    if (resetHint) {
+        setLiveStatus('未开启');
+        renderLiveList([]);
+    } else {
+        setLiveStatus('已暂停');
+    }
+}
+
+function setLiveButtonState(isRunning) {
+    const btn = document.getElementById('liveToggleBtn');
+    btn.textContent = isRunning ? '暂停实时识别' : '开启实时识别';
+}
+
+function setLiveStatus(text) {
+    document.getElementById('liveStatus').textContent = text;
+}
+
+function renderLiveList(items) {
+    const list = document.getElementById('liveList');
+    list.innerHTML = '';
+
+    if (!items || items.length === 0) {
+        const chip = document.createElement('span');
+        chip.className = 'live-item';
+        chip.textContent = '暂无识别结果';
+        list.appendChild(chip);
+        return;
+    }
+
+    items.forEach(item => {
+        const chip = document.createElement('span');
+        chip.className = 'live-item';
+        chip.textContent = `${item.display_name} × ${item.count}`;
+        list.appendChild(chip);
+    });
+}
+
+async function captureAndDetectLive() {
+    if (!stream || liveRequestInFlight) {
+        return;
+    }
+
+    if (!videoElement.videoWidth || !videoElement.videoHeight) {
+        return;
+    }
+
+    liveRequestInFlight = true;
+
+    const maxWidth = 640;
+    const scale = Math.min(maxWidth / videoElement.videoWidth, 1);
+    canvasElement.width = Math.round(videoElement.videoWidth * scale);
+    canvasElement.height = Math.round(videoElement.videoHeight * scale);
+
+    const ctx = canvasElement.getContext('2d');
+    ctx.drawImage(videoElement, 0, 0, canvasElement.width, canvasElement.height);
+
+    canvasElement.toBlob(async function(blob) {
+        if (!blob) {
+            liveRequestInFlight = false;
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append('image', blob, 'live_frame.jpg');
+
+        try {
+            const res = await fetch('/detect_live', {
+                method: 'POST',
+                body: formData
+            });
+
+            const data = await res.json();
+
+            if (!res.ok || data.error) {
+                throw new Error(data.error || '实时识别失败');
+            }
+
+            if (!stream) {
+                return;
+            }
+
+            setLiveStatus('实时识别中...');
+            renderLiveList(data.items || []);
+        } catch (err) {
+            console.error(err);
+            setLiveStatus('实时识别失败');
+        } finally {
+            liveRequestInFlight = false;
+        }
+    }, 'image/jpeg', 0.75);
 }
 
 async function sendChat() {
