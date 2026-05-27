@@ -43,7 +43,8 @@ WORLD_CLASSES = [
     "table", "desk", "countertop", "shelf",
     "cup", "bottle", "phone", "keyboard", "mouse",
     "book", "laptop", "plate", "bag", "box",
-    "mirror", "lamp", "chair"
+    "mirror", "lamp", "chair",
+    "person", "hand", "face", "clothes"
 ]
 
 WORLD_CN = {
@@ -68,6 +69,61 @@ WORLD_CN = {
 
 
 # ================= 初始化函数 =================
+
+WORLD_CN.update({
+    "person": "人",
+    "hand": "手",
+    "face": "脸",
+    "clothes": "衣服",
+})
+
+ENABLE_DYNAMIC_CONF = True
+ENABLE_AREA_FILTER = True
+ENABLE_SCENE_FILTER = True
+RETURN_REMOVED_DETECTIONS = True
+
+SNACK_CANDIDATE_CONF = 0.25
+SNACK_ORIGINAL_CONF = 0.50
+DEFAULT_CLASS_CONF = 0.50
+
+CLASS_CONF_THRESHOLDS = {
+    "instant_noodle": 0.68,
+    "noodle": 0.68,
+    "泡面": 0.68,
+    "drink": 0.60,
+    "饮料": 0.60,
+    "milk": 0.60,
+    "牛奶": 0.60,
+    "chips": 0.58,
+    "薯片": 0.58,
+    "biscuit": 0.58,
+    "饼干": 0.58,
+    "chocolate": 0.55,
+    "巧克力": 0.55,
+}
+
+AREA_RULES = {
+    "instant_noodle": {"max_area_ratio": 0.35},
+    "noodle": {"max_area_ratio": 0.35},
+    "泡面": {"max_area_ratio": 0.35},
+    "drink": {"max_area_ratio": 0.45},
+    "饮料": {"max_area_ratio": 0.45},
+}
+
+NEGATIVE_WORLD_CLASSES = [
+    "person", "hand", "face", "clothes",
+    "phone", "keyboard", "mouse", "book", "laptop"
+]
+
+POSITIVE_WORLD_CLASSES = [
+    "table", "desk", "countertop", "shelf",
+    "plate", "bag", "box"
+]
+
+PERSON_OVERLAP_TH = 0.20
+OBJECT_OVERLAP_TH = 0.35
+POSITIVE_SCENE_OVERLAP_TH = 0.08
+
 
 def load_model():
     """加载零食检测模型和 YOLO-World 场景模型"""
@@ -208,6 +264,175 @@ def intersection_area(a, b):
     ix1, iy1 = max(ax1, bx1), max(ay1, by1)
     ix2, iy2 = min(ax2, bx2), min(ay2, by2)
     return max(0, ix2 - ix1) * max(0, iy2 - iy1)
+
+
+def get_class_threshold(class_name):
+    return CLASS_CONF_THRESHOLDS.get(class_name, DEFAULT_CLASS_CONF)
+
+
+def get_box_area_ratio(box, image_size):
+    image_w, image_h = image_size
+    image_area = max(float(image_w * image_h), 1.0)
+    return box_area(box) / image_area
+
+
+def should_remove_by_area(det, image_size):
+    class_name = det.get("class", "")
+    rule = AREA_RULES.get(class_name)
+    if not rule:
+        return False, None
+
+    area_ratio = get_box_area_ratio(det["box"], image_size)
+    max_area_ratio = rule.get("max_area_ratio")
+    if max_area_ratio is not None and area_ratio > max_area_ratio:
+        return True, {
+            "reason": "area_too_large",
+            "area_ratio": round(area_ratio, 4),
+            "max_area_ratio": max_area_ratio,
+        }
+    return False, {
+        "area_ratio": round(area_ratio, 4),
+        "max_area_ratio": max_area_ratio,
+    }
+
+
+def compute_overlap_ratio(box_a, box_b):
+    if not box_a or not box_b or len(box_a) < 4 or len(box_b) < 4:
+        return 0.0
+    return intersection_area(box_a, box_b) / max(box_area(box_a), 1)
+
+
+def clone_detection(det):
+    copied = dict(det)
+    if "box" in copied:
+        copied["box"] = list(copied["box"])
+    return copied
+
+
+def mark_removed(det, reason, **extra):
+    removed = clone_detection(det)
+    removed["filter_reason"] = reason
+    removed.update(extra)
+    return removed
+
+
+def apply_dynamic_conf_filter(detections, enabled=True):
+    kept = []
+    removed = []
+
+    for det in detections:
+        det = clone_detection(det)
+        threshold = get_class_threshold(det.get("class", ""))
+        det["class_threshold"] = threshold
+
+        if enabled and float(det.get("confidence", 0)) < threshold:
+            removed.append(mark_removed(det, "low_class_threshold"))
+            continue
+
+        det["filter_reason"] = "kept"
+        kept.append(det)
+
+    return kept, removed
+
+
+def apply_area_filter(detections, image_size, enabled=True):
+    kept = []
+    removed = []
+
+    for det in detections:
+        det = clone_detection(det)
+        det["area_ratio"] = round(get_box_area_ratio(det["box"], image_size), 4)
+        remove, info = should_remove_by_area(det, image_size)
+        if info:
+            det.update(info)
+
+        if enabled and remove:
+            removed.append(mark_removed(det, "area_too_large"))
+            continue
+
+        kept.append(det)
+
+    return kept, removed
+
+
+def has_positive_scene_relation(snack_box, world_detections):
+    sx, sy = box_center(snack_box)
+    for scene in world_detections or []:
+        if scene.get("class") not in POSITIVE_WORLD_CLASSES:
+            continue
+
+        scene_box = scene.get("box", [])
+        if not scene_box:
+            continue
+
+        if compute_overlap_ratio(snack_box, scene_box) >= POSITIVE_SCENE_OVERLAP_TH:
+            return True
+
+        x1, y1, x2, y2 = scene_box
+        margin_x = max((x2 - x1) * 0.12, 20)
+        margin_y = max((y2 - y1) * 0.12, 20)
+        if (x1 - margin_x) <= sx <= (x2 + margin_x) and (y1 - margin_y) <= sy <= (y2 + margin_y):
+            return True
+
+    return False
+
+
+def apply_scene_aware_filter(snack_detections, world_detections, image_size, enabled=True):
+    kept = []
+    removed = []
+
+    for det in snack_detections:
+        det = clone_detection(det)
+        det["scene_support"] = has_positive_scene_relation(det["box"], world_detections)
+        remove_reason = None
+        remove_extra = {}
+
+        if enabled:
+            for scene in world_detections or []:
+                scene_class = scene.get("class", "")
+                if scene_class not in NEGATIVE_WORLD_CLASSES:
+                    continue
+
+                overlap_ratio = compute_overlap_ratio(det["box"], scene.get("box", []))
+                threshold = PERSON_OVERLAP_TH if scene_class in ["person", "hand", "face", "clothes"] else OBJECT_OVERLAP_TH
+                if overlap_ratio > threshold:
+                    remove_reason = f"overlap_with_{scene_class}"
+                    remove_extra = {
+                        "overlap_ratio": round(overlap_ratio, 4),
+                        "overlap_threshold": threshold,
+                        "world_class": scene_class,
+                    }
+                    break
+
+        if remove_reason:
+            removed.append(mark_removed(det, remove_reason, **remove_extra))
+            continue
+
+        det["filter_reason"] = "kept"
+        kept.append(det)
+
+    return kept, removed
+
+
+def filter_snack_detections(snack_detections, world_detections, image_size,
+                            dynamic_conf=True, area_filter=True, scene_filter=True):
+    removed_detections = []
+
+    detections, removed = apply_dynamic_conf_filter(snack_detections, enabled=dynamic_conf)
+    removed_detections.extend(removed)
+
+    detections, removed = apply_area_filter(detections, image_size, enabled=area_filter)
+    removed_detections.extend(removed)
+
+    detections, removed = apply_scene_aware_filter(
+        detections,
+        world_detections,
+        image_size,
+        enabled=scene_filter and bool(world_detections)
+    )
+    removed_detections.extend(removed)
+
+    return detections, removed_detections
 
 
 def horizontal_relation(snack_box, scene_box):
@@ -376,12 +601,13 @@ def generate_vlm_summary(snack_detections, world_detections, image_size):
     return base_summary + scene_text + relation_text
 
 
-def run_snack_detection(image, exclude_list, include_list, imgsz=None):
+def run_snack_detection(image, exclude_list, include_list, imgsz=None, use_filter=True):
     """执行零食模型推理并返回过滤后的检测结果"""
+    conf_th = SNACK_CANDIDATE_CONF if use_filter else SNACK_ORIGINAL_CONF
     if imgsz:
-        results = model.predict(source=image, conf=0.50, save=False, verbose=False, device="cpu", imgsz=imgsz)
+        results = model.predict(source=image, conf=conf_th, save=False, verbose=False, device="cpu", imgsz=imgsz)
     else:
-        results = model.predict(source=image, conf=0.50, save=False, verbose=False, device="cpu")
+        results = model.predict(source=image, conf=conf_th, save=False, verbose=False, device="cpu")
 
     result = results[0]
     filtered_detections = []
@@ -412,6 +638,34 @@ def run_snack_detection(image, exclude_list, include_list, imgsz=None):
             })
 
     return filtered_detections
+
+
+def run_world_detection(image):
+    world_detections = []
+    if world_model is None:
+        return world_detections
+
+    try:
+        world_results = world_model.predict(source=image, conf=0.20, save=False, verbose=False, device="cpu")
+        world_result = world_results[0]
+
+        if world_result.boxes is not None:
+            for box in world_result.boxes:
+                x1, y1, x2, y2 = box.xyxy[0].tolist()
+                conf = float(box.conf[0])
+                cls_id = int(box.cls[0])
+                class_name = world_result.names[cls_id]
+
+                world_detections.append({
+                    "box": [round(x1, 2), round(y1, 2), round(x2, 2), round(y2, 2)],
+                    "confidence": round(conf, 3),
+                    "class": class_name,
+                    "display_name": WORLD_CN.get(class_name, class_name)
+                })
+    except Exception as e:
+        print(f"鈿狅笍 YOLO-World 鍦烘櫙璇嗗埆澶辫触: {e}")
+
+    return world_detections
 
 
 def build_live_counts(detections):
@@ -515,6 +769,7 @@ def detect():
     """处理图片检测和重检测：前端只显示零食框，YOLO-World 只用于场景描述"""
     session_id = request.form.get("session_id", "default")
     reuse_flag = request.form.get("reuse", "false") == "true"
+    use_filter = request.form.get("use_filter", "true").lower() == "true"
 
     exclude_str = request.form.get("exclude", "")
     include_str = request.form.get("include", "")
@@ -553,7 +808,7 @@ def detect():
         return jsonify({"error": "Model not loaded"}), 500
 
     # 1. 零食模型推理：只负责前端框、购物清单和结算
-    filtered_detections = run_snack_detection(image, exclude_list, include_list)
+    candidate_detections = run_snack_detection(image, exclude_list, include_list, use_filter=use_filter)
 
     # 2. YOLO-World 场景推理：不参与画框，只参与 VLM 描述
     world_detections = []
@@ -579,6 +834,19 @@ def detect():
             print(f"⚠️ YOLO-World 场景识别失败: {e}")
 
     # 3. 绘制结果图：只画零食检测框，不画 YOLO-World 框
+    removed_detections = []
+    if use_filter:
+        filtered_detections, removed_detections = filter_snack_detections(
+            candidate_detections,
+            world_detections,
+            image.size,
+            dynamic_conf=ENABLE_DYNAMIC_CONF,
+            area_filter=ENABLE_AREA_FILTER,
+            scene_filter=ENABLE_SCENE_FILTER
+        )
+    else:
+        filtered_detections = candidate_detections
+
     img_array = np.array(image)
     img_bgr = cv2.cvtColor(img_array, cv2.COLOR_RGB2BGR)
 
@@ -616,6 +884,15 @@ def detect():
 
     return jsonify({
         "detections": filtered_detections,
+        "candidate_detections": candidate_detections,
+        "removed_detections": removed_detections if RETURN_REMOVED_DETECTIONS else [],
+        "filter_config": {
+            "use_filter": use_filter,
+            "dynamic_conf": ENABLE_DYNAMIC_CONF and use_filter,
+            "area_filter": ENABLE_AREA_FILTER and use_filter,
+            "scene_filter": ENABLE_SCENE_FILTER and use_filter,
+            "candidate_conf": SNACK_CANDIDATE_CONF if use_filter else SNACK_ORIGINAL_CONF
+        },
         "world_detections": world_detections,
         "scene_objects": world_detections,
         "scene_summary": scene_summary,
@@ -636,18 +913,39 @@ def detect_live():
     file = request.files.get("image") or request.files.get("file")
     if not file:
         return jsonify({"error": "No image provided"}), 400
+    use_filter = request.form.get("use_filter", "true").lower() == "true"
 
     try:
         image = Image.open(file.stream).convert("RGB")
     except Exception:
         return jsonify({"error": "Invalid image"}), 400
 
-    detections = run_snack_detection(image, [], [], imgsz=640)
+    candidate_detections = run_snack_detection(image, [], [], imgsz=640, use_filter=use_filter)
+    world_detections = run_world_detection(image) if use_filter and ENABLE_SCENE_FILTER else []
+    removed_detections = []
+    if use_filter:
+        detections, removed_detections = filter_snack_detections(
+            candidate_detections,
+            world_detections,
+            image.size,
+            dynamic_conf=ENABLE_DYNAMIC_CONF,
+            area_filter=ENABLE_AREA_FILTER,
+            scene_filter=ENABLE_SCENE_FILTER
+        )
+    else:
+        detections = candidate_detections
     items = build_live_counts(detections)
 
     return jsonify({
         "items": items,
-        "count": len(detections)
+        "count": len(detections),
+        "removed_detections": removed_detections if RETURN_REMOVED_DETECTIONS else [],
+        "filter_config": {
+            "use_filter": use_filter,
+            "dynamic_conf": ENABLE_DYNAMIC_CONF and use_filter,
+            "area_filter": ENABLE_AREA_FILTER and use_filter,
+            "scene_filter": ENABLE_SCENE_FILTER and use_filter
+        }
     })
 
 

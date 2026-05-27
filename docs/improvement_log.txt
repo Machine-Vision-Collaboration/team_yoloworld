@@ -1,0 +1,62 @@
+YOLOv8s-CAS Improvement Log
+===========================
+
+2026-05-27 Step 1 - CPU inference filtering integrated
+------------------------------------------------------
+Changed file:
+- snack_app.py
+
+What changed:
+- Added switchable improved inference mode with use_filter=true/false.
+- Added class-adaptive confidence thresholds. The model now keeps low-confidence candidates first, then filters them by class-specific thresholds.
+- Added class-scale area filtering to suppress suspiciously large snack boxes, especially instant noodle/drink false positives caused by people, clothes, or large background objects.
+- Extended YOLO-World scene classes with person, hand, face, and clothes.
+- Added scene-aware filtering. Snack boxes highly overlapping with person, hand, face, clothes, phone, keyboard, mouse, book, or laptop are removed.
+- Added filter explanations to returned detections and removed_detections, including filter_reason, class_threshold, area_ratio, scene_support, and overlap metadata where available.
+- Integrated the same filtering pipeline into /detect_live. If YOLO-World fails or is unavailable, snack detection continues.
+
+How to compare:
+- Improved mode: send form field use_filter=true, or omit it because true is the default.
+- Original mode: send form field use_filter=false.
+
+Suggested GitHub checkpoint:
+- Commit after verifying /detect and /detect_live still return normal JSON.
+
+2026-05-27 Step 2 - Training preparation and optional CBAM branch
+-----------------------------------------------------------------
+Changed files:
+- scripts/train_improved_yolov8s.py
+- scripts/custom_modules/cbam.py
+- models/yolov8s_cbam.yaml
+
+What changed:
+- Added a Windows-friendly Python training launcher.
+- Stable branch: train_baseline_improved continues fine-tuning models/best_snack_after_added.pt with freeze=10, cls=1.3, box=7.5, dfl=1.5, close_mosaic=10.
+- Optional branch: train_cbam uses models/yolov8s_cbam.yaml and scripts/custom_modules/cbam.py.
+- The CBAM branch is isolated. If Ultralytics cannot parse custom CBAM modules in the current environment, it does not affect the app or the stable training path.
+- The script only trains when explicitly run. snack_app.py will never auto-train on startup.
+
+GPU note:
+- Do not run training on the local CPU unless only testing command construction. Use --dry_run locally.
+- Before renting GPU time, verify the command with --dry_run.
+- If GPU memory is insufficient, lower --batch from 16 to 8.
+
+Suggested GitHub checkpoint:
+- Commit after confirming the script prints the expected training command with --dry_run.
+
+2026-05-27 Step 3 - False-positive evaluation script
+----------------------------------------------------
+Changed file:
+- scripts/evaluate_false_positive.py
+
+What changed:
+- Added a CPU-runnable evaluation script for unlabeled negative samples.
+- The folder is treated as negative data, so every final snack detection is counted as a false positive.
+- The script reports total images, total snack detections, FP/image, per-class false-positive counts, and removed detection reason counts when filtering is enabled.
+
+How to compare:
+- Original mode: python scripts/evaluate_false_positive.py --image_dir path/to/negative_images --use_filter false
+- Improved mode: python scripts/evaluate_false_positive.py --image_dir path/to/negative_images --use_filter true
+
+Suggested GitHub checkpoint:
+- Commit after running the script on a small folder of 3-5 negative images and saving the before/after output.
