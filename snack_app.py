@@ -84,22 +84,22 @@ RETURN_REMOVED_DETECTIONS = True
 
 SNACK_CANDIDATE_CONF = 0.25
 SNACK_ORIGINAL_CONF = 0.50
-DEFAULT_CLASS_CONF = 0.50
+DEFAULT_CLASS_CONF = 0.45
 
 CLASS_CONF_THRESHOLDS = {
-    "instant_noodle": 0.68,
-    "noodle": 0.68,
-    "泡面": 0.68,
-    "drink": 0.60,
-    "饮料": 0.60,
-    "milk": 0.60,
-    "牛奶": 0.60,
-    "chips": 0.58,
-    "薯片": 0.58,
-    "biscuit": 0.58,
-    "饼干": 0.58,
-    "chocolate": 0.55,
-    "巧克力": 0.55,
+    "instant_noodle": 0.52,
+    "noodle": 0.52,
+    "泡面": 0.52,
+    "drink": 0.50,
+    "饮料": 0.50,
+    "milk": 0.50,
+    "牛奶": 0.50,
+    "chips": 0.48,
+    "薯片": 0.48,
+    "biscuit": 0.48,
+    "饼干": 0.48,
+    "chocolate": 0.46,
+    "巧克力": 0.46,
 }
 
 AREA_RULES = {
@@ -120,9 +120,10 @@ POSITIVE_WORLD_CLASSES = [
     "plate", "bag", "box"
 ]
 
-PERSON_OVERLAP_TH = 0.20
-OBJECT_OVERLAP_TH = 0.35
+PERSON_OVERLAP_TH = 0.45
+OBJECT_OVERLAP_TH = 0.50
 POSITIVE_SCENE_OVERLAP_TH = 0.08
+SCENE_REMOVE_CONF_MARGIN = 0.08
 
 
 def load_model():
@@ -384,6 +385,9 @@ def apply_scene_aware_filter(snack_detections, world_detections, image_size, ena
     for det in snack_detections:
         det = clone_detection(det)
         det["scene_support"] = has_positive_scene_relation(det["box"], world_detections)
+        class_threshold = det.get("class_threshold", get_class_threshold(det.get("class", "")))
+        confidence = float(det.get("confidence", 0))
+        area_ratio = det.get("area_ratio", get_box_area_ratio(det["box"], image_size))
         remove_reason = None
         remove_extra = {}
 
@@ -395,12 +399,15 @@ def apply_scene_aware_filter(snack_detections, world_detections, image_size, ena
 
                 overlap_ratio = compute_overlap_ratio(det["box"], scene.get("box", []))
                 threshold = PERSON_OVERLAP_TH if scene_class in ["person", "hand", "face", "clothes"] else OBJECT_OVERLAP_TH
-                if overlap_ratio > threshold:
+                high_conf_real_snack = confidence >= class_threshold + SCENE_REMOVE_CONF_MARGIN
+                likely_large_false_positive = area_ratio >= 0.18
+                if overlap_ratio > threshold and (not high_conf_real_snack or likely_large_false_positive):
                     remove_reason = f"overlap_with_{scene_class}"
                     remove_extra = {
                         "overlap_ratio": round(overlap_ratio, 4),
                         "overlap_threshold": threshold,
                         "world_class": scene_class,
+                        "scene_remove_rule": "low_conf_or_large_box",
                     }
                     break
 

@@ -60,3 +60,26 @@ How to compare:
 
 Suggested GitHub checkpoint:
 - Commit after running the script on a small folder of 3-5 negative images and saving the before/after output.
+
+2026-05-27 Step 4 - Recall recovery after over-filtering
+--------------------------------------------------------
+Changed file:
+- snack_app.py
+
+Problem found:
+- The first CAS thresholds were too strict for real snack photos. Real snacks with moderate confidence could be removed by class thresholds such as instant_noodle=0.68 or drink=0.60.
+- Scene filtering was also too aggressive for snacks near a person or hand.
+
+What changed:
+- Lowered DEFAULT_CLASS_CONF from 0.50 to 0.45.
+- Lowered class-specific thresholds to a safer range:
+  instant_noodle/noodle 0.52, drink/milk 0.50, chips/biscuit 0.48, chocolate 0.46.
+- Relaxed negative scene overlap thresholds:
+  person/hand/face/clothes 0.45, phone/keyboard/mouse/book/laptop 0.50.
+- Scene-aware removal now targets low-confidence or large-area suspicious boxes. Higher-confidence normal snack boxes are less likely to be removed just because they overlap a hand or person.
+
+Expected effect:
+- Real snack images should recover detections while obvious large person/clothes/background false positives can still be suppressed.
+
+Suggested GitHub checkpoint:
+- Commit after confirming real snack photos are detected again with use_filter=true.
