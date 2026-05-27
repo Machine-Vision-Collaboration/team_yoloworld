@@ -1,0 +1,269 @@
+YOLOv8s-CAS / CBAM 验证命令与对比清单
+=====================================
+
+一、启动项说明
+--------------
+
+默认模型路径：
+
+models/best_snack_after_added.pt
+
+临时指定模型路径：
+
+set SNACK_MODEL_PATH=模型权重路径
+
+默认改进模式：
+
+use_filter=true
+
+原始检测模式：
+
+use_filter=false
+
+注意：
+
+- CMD 换行符是 ^
+- PowerShell 换行符是 `
+- 如果不确定，建议使用单行命令。
+
+
+二、启动不同模型
+----------------
+
+1. 原始模型
+
+cd /d E:\yolo_code
+python snack_app.py
+
+2. CAS 模型
+
+cd /d E:\yolo_code
+set SNACK_MODEL_PATH=E:\yolo_code\models\best_cas.pt
+python snack_app.py
+
+或者直接指向训练目录：
+
+set SNACK_MODEL_PATH=E:\yolo_code\detect\snack_final_03\weights\best.pt
+python snack_app.py
+
+3. CBAM 模型
+
+cd /d E:\yolo_code
+set SNACK_MODEL_PATH=E:\yolo_code\models\best_cbam.pt
+python snack_app.py
+
+或者直接指向训练目录：
+
+set SNACK_MODEL_PATH=E:\yolo_code\detect\snack_yolov8s_cbam_100e_01\weights\best.pt
+python snack_app.py
+
+
+三、curl 接口对比
+----------------
+
+1. CMD 单行：原始模式
+
+curl.exe -X POST http://127.0.0.1:6006/detect -F "image=@E:\yolo_code\test_images\person_desk.jpg" -F "use_filter=false"
+
+2. CMD 单行：改进模式
+
+curl.exe -X POST http://127.0.0.1:6006/detect -F "image=@E:\yolo_code\test_images\person_desk.jpg" -F "use_filter=true"
+
+3. CMD 多行：原始模式
+
+curl.exe -X POST http://127.0.0.1:6006/detect ^
+  -F "image=@E:\yolo_code\test_images\person_desk.jpg" ^
+  -F "use_filter=false"
+
+4. CMD 多行：改进模式
+
+curl.exe -X POST http://127.0.0.1:6006/detect ^
+  -F "image=@E:\yolo_code\test_images\person_desk.jpg" ^
+  -F "use_filter=true"
+
+重点查看返回字段：
+
+- detections
+- candidate_detections
+- removed_detections
+- filter_config
+- count
+
+
+四、负样本误检评估
+------------------
+
+负样本文件夹：
+
+E:\yolo_code\negative_test
+
+要求：
+
+- 图片中尽量没有目标零食。
+- 可以包含人、手、衣服、桌面、手机、键盘、鼠标、书本、电脑、杂物。
+
+1. 原始模型 + 改进过滤
+
+set SNACK_MODEL_PATH=E:\yolo_code\models\best_snack_after_added.pt
+python scripts\evaluate_false_positive.py --image_dir E:\yolo_code\negative_test --use_filter true
+
+2. CAS 模型 + 改进过滤
+
+set SNACK_MODEL_PATH=E:\yolo_code\models\best_cas.pt
+python scripts\evaluate_false_positive.py --image_dir E:\yolo_code\negative_test --use_filter true
+
+3. CBAM 模型 + 改进过滤
+
+set SNACK_MODEL_PATH=E:\yolo_code\models\best_cbam.pt
+python scripts\evaluate_false_positive.py --image_dir E:\yolo_code\negative_test --use_filter true
+
+4. 原始模式消融
+
+python scripts\evaluate_false_positive.py --image_dir E:\yolo_code\negative_test --use_filter false
+
+记录指标：
+
+- Total images
+- Total snack detections
+- FP/image
+- Class FP counts
+- Removed detections
+- low_class_threshold
+- area_too_large
+- overlap_with_person
+- overlap_with_mouse
+- overlap_with_book
+
+
+五、正样本人工核验
+------------------
+
+建议文件夹：
+
+E:\yolo_code\positive_test
+
+注意：
+
+evaluate_false_positive.py 不能直接计算正样本召回率，因为没有标签。
+
+如果 positive_test 中混有杂物，则检测数量减少可能来自：
+
+- 正确删除杂物误检
+- 真实零食漏检
+
+因此正样本需要人工核验。
+
+人工核验表建议：
+
+图片名 | 模型 | 真实零食数 | 正确检测数 | 漏检数 | 明显误检数 | 备注
+
+示例：
+
+img_001.jpg | 原模型 | 4 | 4 | 0 | 1 | 把书本误检为 Fruit_Jelly
+img_001.jpg | CAS | 4 | 4 | 0 | 0 | 删除书本误检
+img_001.jpg | CBAM | 4 | 3 | 1 | 0 | 漏检远处饮料
+
+计算：
+
+召回率 = 正确检测数 / 真实零食数
+
+平均误检数 = 明显误检数 / 图片数
+
+
+六、已有实验结果可引用
+----------------------
+
+1. 验证集指标
+
+CAS:
+
+- precision = 0.98594
+- recall = 0.98962
+- mAP50 = 0.99343
+- mAP50-95 = 0.87882
+
+CBAM:
+
+- precision = 0.96450
+- recall = 0.95297
+- mAP50 = 0.98310
+- mAP50-95 = 0.78408
+
+2. 99 张负样本
+
+原微调模型:
+
+- Total snack detections = 24
+- FP/image = 0.24
+- Removed detections = 51
+
+CAS:
+
+- Total snack detections = 24
+- FP/image = 0.24
+- Removed detections = 34
+
+CBAM:
+
+- Total snack detections = 8
+- FP/image = 0.08
+- Removed detections = 37
+
+3. 26 张混合正样本
+
+原微调模型:
+
+- Total snack detections = 84
+- 平均每图检测框数 = 3.23
+- Removed detections = 5
+
+CAS:
+
+- Total snack detections = 83
+- 平均每图检测框数 = 3.19
+- Removed detections = 7
+
+CBAM:
+
+- Total snack detections = 64
+- 平均每图检测框数 = 2.46
+- Removed detections = 8
+
+说明：
+
+- 负样本中 CBAM 误检最低。
+- 混合正样本中 CBAM 检测框更少，但需要人工核验判断是误检减少还是真实目标漏检。
+
+
+七、建议最终对比表
+------------------
+
+模型 | 验证集 mAP50-95 | 负样本 FP/image | 混合正样本检测框数 | 人工召回率 | 人工误检数 | 结论
+
+原模型 | 待填 | 0.24 | 84 | 待填 | 待填 | baseline
+CAS | 0.87882 | 0.24 | 83 | 待填 | 待填 | 验证集指标最好
+CBAM | 0.78408 | 0.08 | 64 | 待填 | 待填 | 负样本误检最低
+
+
+八、如何写结论更稳
+------------------
+
+如果 CBAM 人工召回率可接受：
+
+本项目最终选择 CBAM 权重结合 CAS 推理过滤作为部署方案。实验表明，该方案在 99 张负样本开放场景中将 FP/image 从 0.24 降低到 0.08，误检降低约 66.7%，同时保持可接受的真实零食识别能力。
+
+如果 CBAM 人工召回率明显下降：
+
+本项目最终选择 CAS 微调模型作为主部署方案。CBAM 作为结构改进实验在负样本误检抑制上效果最好，但存在召回下降风险，因此用于对比分析而非最终部署。
+
+
+九、提交 GitHub 建议
+-------------------
+
+建议至少提交以下检查点：
+
+1. 推理过滤功能完成。
+2. 训练脚本和 CBAM 实验文件完成。
+3. 负样本评估脚本完成。
+4. CAS / CBAM 训练结果记录完成。
+5. 最终模型选择和汇报材料完成。
