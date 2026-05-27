@@ -72,6 +72,8 @@ def main():
         print("Snack model is not loaded. Check models/best_snack_after_added.pt")
         return 2
 
+    print(f"Evaluation snack model: {snack_app.MODEL_PATH}")
+
     use_filter = str_to_bool(args.use_filter)
     image_paths = list(iter_images(image_dir))
 

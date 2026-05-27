@@ -19,7 +19,7 @@ load_dotenv(os.path.join(BASE_DIR, ".env"))
 app = Flask(__name__)
 CORS(app)
 
-MODEL_PATH = os.path.join(BASE_DIR, "models", "best_snack_after_added.pt")
+MODEL_PATH = os.getenv("SNACK_MODEL_PATH", os.path.join(BASE_DIR, "models", "best_cbam.pt"))
 WORLD_MODEL_PATH = os.path.join(BASE_DIR, "models", "yolov8s-worldv2.pt")
 PRICE_FILE = os.path.join(BASE_DIR, "configs", "snack_prices.json")
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -90,24 +90,46 @@ CLASS_CONF_THRESHOLDS = {
     "instant_noodle": 0.52,
     "noodle": 0.52,
     "泡面": 0.52,
+    "Instant_Noodles": 0.52,
     "drink": 0.50,
     "饮料": 0.50,
     "milk": 0.50,
     "牛奶": 0.50,
+    "Yogurt": 0.48,
+    "Yogurt_Drink": 0.48,
     "chips": 0.48,
     "薯片": 0.48,
+    "Potato_Chips": 0.48,
+    "Yat_Potato_Sticks": 0.48,
     "biscuit": 0.48,
     "饼干": 0.48,
+    "Mini_Milk_Biscuits": 0.48,
+    "Oreo": 0.48,
     "chocolate": 0.46,
     "巧克力": 0.46,
+    "Chocolate": 0.46,
+    "Eight_Treasures_Porridge": 0.48,
+    "Fruit_Jelly": 0.48,
+    "Spicy_Gluten_Strips": 0.50,
+    "Liuliumei_Preserved_Plum": 0.50,
+    "Ham_Sausage": 0.48,
+    "Chicken_Feet": 0.48,
+    "Dried_Mango": 0.48,
+    "Sunflower_Seeds": 0.50,
+    "Bread": 0.48,
+    "Marinated_Tea_Egg": 0.48,
+    "Lollipop": 0.50,
 }
 
 AREA_RULES = {
     "instant_noodle": {"max_area_ratio": 0.35},
     "noodle": {"max_area_ratio": 0.35},
     "泡面": {"max_area_ratio": 0.35},
+    "Instant_Noodles": {"max_area_ratio": 0.35},
     "drink": {"max_area_ratio": 0.45},
     "饮料": {"max_area_ratio": 0.45},
+    "Yogurt": {"max_area_ratio": 0.45},
+    "Yogurt_Drink": {"max_area_ratio": 0.45},
 }
 
 NEGATIVE_WORLD_CLASSES = [

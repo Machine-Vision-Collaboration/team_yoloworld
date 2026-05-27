@@ -83,3 +83,62 @@ Expected effect:
 
 Suggested GitHub checkpoint:
 - Commit after confirming real snack photos are detected again with use_filter=true.
+
+2026-05-27 Step 5 - Match thresholds to actual model class names
+----------------------------------------------------------------
+Changed file:
+- snack_app.py
+
+Problem found:
+- The loaded snack model uses class names such as Instant_Noodles, Potato_Chips, Lollipop, and Yogurt_Drink.
+- Earlier threshold keys such as instant_noodle, noodle, drink, chips did not match these real model names, so many classes fell back to DEFAULT_CLASS_CONF.
+- In the negative sample evaluation, improved mode could keep extra candidates because it starts from conf=0.25 and the actual class-specific thresholds were not applied.
+
+What changed:
+- Added actual model class names from the loaded 19-class snack model to CLASS_CONF_THRESHOLDS.
+- Added Instant_Noodles, Yogurt, and Yogurt_Drink to area filtering rules.
+
+Expected effect:
+- The improved mode should no longer increase false positives simply because class names failed to match.
+- Original mode and improved mode are easier to compare fairly.
+
+Suggested GitHub checkpoint:
+- Commit after rerunning evaluate_false_positive.py before/after and confirming FP/image does not increase.
+
+2026-05-27 Step 6 - Weight comparison without overwriting models
+---------------------------------------------------------------
+Changed file:
+- snack_app.py
+
+What changed:
+- Added SNACK_MODEL_PATH environment variable support.
+- The default model is still models/best_snack_after_added.pt.
+- For experiments, CAS and CBAM weights can now be tested without copying over the original model.
+
+Example:
+- Original: python snack_app.py
+- CAS: set SNACK_MODEL_PATH=E:\yolo_code\detect\snack_final_03\weights\best.pt && python snack_app.py
+- CBAM: set SNACK_MODEL_PATH=E:\yolo_code\detect\snack_yolov8s_cbam_100e_01\weights\best.pt && python snack_app.py
+
+Suggested GitHub checkpoint:
+- Commit after finishing model comparison and choosing the deployment weight.
+
+2026-05-27 Step 7 - Negative-sample comparison results
+------------------------------------------------------
+Dataset:
+- 99 unlabeled negative images.
+- Images are treated as non-snack scenes, so every final snack detection is counted as a false positive.
+
+Results with use_filter=true:
+- Fine-tuned/default model: 24 false positives, FP/image = 0.24, removed detections = 51.
+- CAS best model from detect/snack_final_03: 24 false positives, FP/image = 0.24, removed detections = 34.
+- CBAM best model from detect/snack_yolov8s_cbam_100e_01: 8 false positives, FP/image = 0.08, removed detections = 37.
+
+Interpretation:
+- On the negative-sample set, CBAM has the best false-positive suppression result.
+- CAS has stronger validation-set mAP50-95, but this negative-set test suggests CBAM is more conservative in open scenes.
+- Final model selection should also include a positive-sample recall test, because lower false positives alone may come from lower detection sensitivity.
+
+Suggested next validation:
+- Evaluate 30-50 real snack images for missed detections.
+- Compare original/CAS/CBAM on both positive recall and negative FP/image before choosing the deployment weight.
