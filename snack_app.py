@@ -19,7 +19,7 @@ load_dotenv(os.path.join(BASE_DIR, ".env"))
 app = Flask(__name__)
 CORS(app)
 
-MODEL_PATH = os.getenv("SNACK_MODEL_PATH", os.path.join(BASE_DIR, "models", "best_cbam.pt"))
+MODEL_PATH = os.getenv("SNACK_MODEL_PATH", os.path.join(BASE_DIR, "models", "best_snack_after_added.pt"))
 WORLD_MODEL_PATH = os.path.join(BASE_DIR, "models", "yolov8s-worldv2.pt")
 PRICE_FILE = os.path.join(BASE_DIR, "configs", "snack_prices.json")
 STATIC_DIR = os.path.join(BASE_DIR, "static")

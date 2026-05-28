@@ -23,6 +23,7 @@ runs/
 *.png
 uploads/
 .csv
+*.mp4
 
 # 数据集原始图片（太大，队友本地管理）
 data/raw/
