@@ -1,8 +1,8 @@
 task: detect
 mode: train
-model: /root/autodl-tmp/snack_detection/models/yolov8s_cbam.yaml
-data: configs/data.yaml
-epochs: 30
+model: /root/autodl-tmp/snack_detection/models/yolov8s-worldv2.pt
+data: /root/autodl-tmp/snack_detection/configs/data.yaml
+epochs: 100
 time: null
 patience: 100
 batch: 16
@@ -12,8 +12,8 @@ save_period: -1
 cache: false
 device: null
 workers: 8
-project: null
-name: snack_yolov8s_cbam
+project: /root/autodl-tmp/snack_detection/runs/detect
+name: final_100e_1
 exist_ok: false
 pretrained: true
 optimizer: auto
@@ -106,4 +106,4 @@ auto_augment: randaugment
 erasing: 0.4
 cfg: null
 tracker: botsort.yaml
-save_dir: /root/autodl-tmp/snack_detection/runs/detect/snack_yolov8s_cbam
+save_dir: /root/autodl-tmp/snack_detection/runs/detect/final_100e_1
